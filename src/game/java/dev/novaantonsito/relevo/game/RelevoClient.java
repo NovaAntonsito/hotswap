@@ -19,11 +19,16 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.toasts.SystemToast;
+import net.minecraft.client.gui.font.FontSet;
+import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import org.slf4j.Logger;
 
 /** What the screens talk to: runs changes away from the game threads and watches the mods folder. */
@@ -37,19 +42,25 @@ public final class RelevoClient {
     private final Supplier<Reason> unavailable;
     private final Backup backup;
     private final Path folder;
+    /** Where the game keeps its letters, or null when they cannot be reached. */
+    private final Function<ResourceLocation, FontSet> fonts;
+    private final SessionLog log = new SessionLog();
     private final ExecutorService changes = Executors.newSingleThreadExecutor(task -> daemon(task, "Relevo changes"));
     private final ScheduledExecutorService watcher = Executors.newSingleThreadScheduledExecutor(task -> daemon(task, "Relevo folder watcher"));
     private final Set<Path> pending = new LinkedHashSet<>();
     private final Map<String, List<Reason>> blockers = new ConcurrentHashMap<>();
-    private final Set<String> checking = ConcurrentHashMap.newKeySet();
+    private final Map<Path, ModManager.Preview> previews = new ConcurrentHashMap<>();
+    private final Set<Object> checking = ConcurrentHashMap.newKeySet();
     private volatile boolean busy;
     private volatile Component message = Component.empty();
 
-    public RelevoClient(ModManager<?, ?> manager, Supplier<Reason> unavailable, Backup backup, Path folder) {
+    public RelevoClient(ModManager<?, ?> manager, Supplier<Reason> unavailable, Backup backup, Path folder, Function<ResourceLocation, FontSet> fonts) {
         this.manager = manager;
         this.unavailable = unavailable;
         this.backup = backup;
         this.folder = folder;
+        this.fonts = fonts;
+        manager.onStep(log::add);
     }
 
     private static Thread daemon(Runnable task, String name) {
@@ -72,10 +83,13 @@ public final class RelevoClient {
     private void look(ModsFolder mods) {
         try {
             for (Path jar : mods.poll()) {
+                previews.remove(jar);
                 synchronized (pending) { pending.add(jar); }
+                log.add("found", jar.getFileName().toString());
                 Component name = Component.literal(jar.getFileName().toString());
                 Minecraft mc = Minecraft.getInstance();
-                mc.execute(() -> SystemToast.add(mc.getToasts(), TOAST, Component.translatable("relevo.toast.title"),
+                // The screens already show it in a tab, and the notice would cover the tabs.
+                if (!(mc.screen instanceof RelevoScreen)) mc.execute(() -> SystemToast.add(mc.getToasts(), TOAST, Component.translatable("relevo.toast.title"),
                         Component.translatable("relevo.toast.text", name)));
             }
         } catch (Exception e) {
@@ -84,6 +98,14 @@ public final class RelevoClient {
     }
 
     public Path folder() { return folder; }
+
+    Function<ResourceLocation, FontSet> fonts() { return fonts; }
+
+    public SessionLog log() { return log; }
+
+    Path sourceOf(String id) { return manager.sourceOf(id); }
+
+    List<String> usersOf(String id) { return manager.usersOf(id); }
 
     /** Null when mods can be changed now. */
     public Reason unavailable() { return manager.isBroken() ? Reason.of("broken") : unavailable.get(); }
@@ -105,6 +127,25 @@ public final class RelevoClient {
 
     public void ignore(Path jar) {
         synchronized (pending) { pending.remove(jar); }
+    }
+
+    /** Null until the jar is read, in the background. */
+    public ModManager.Preview preview(Path jar) {
+        ModManager.Preview known = previews.get(jar);
+        if (known == null && !busy && checking.add(jar)) {
+            changes.execute(() -> {
+                try {
+                    if (busy) return;
+                    previews.put(jar, manager.preview(jar));
+                } catch (Throwable t) {
+                    LOGGER.error("Could not read {}", jar, t);
+                    previews.put(jar, new ModManager.Preview(null, List.of(Reason.of("unreadable", jar.getFileName().toString()))));
+                } finally {
+                    checking.remove(jar);
+                }
+            });
+        }
+        return known;
     }
 
     /** Why this mod cannot be changed live, or null until it is checked, in the background. */
@@ -160,6 +201,7 @@ public final class RelevoClient {
                 if (backUp) {
                     Path zip = backup.make();
                     LOGGER.info("World saved to {}", zip);
+                    log.add("backup", zip.getFileName().toString());
                 }
                 outcome = change.get();
             } catch (Throwable t) {
@@ -168,7 +210,9 @@ public final class RelevoClient {
             }
             LOGGER.info("{} {}: {} {}", action, name, outcome.kind(), outcome.reasons());
             message = describe(action, name, outcome);
+            log.add(switch (outcome.kind()) { case DONE -> "done"; case REFUSED -> "refused"; case ROLLED_BACK -> "failed"; case BROKEN -> "broken"; }, name, message);
             blockers.clear();
+            previews.clear();
             busy = false;
             return outcome;
         }, changes);
@@ -199,6 +243,16 @@ public final class RelevoClient {
             text.append(Component.translatable(same.getFirst().key(), names));
         });
         return text;
+    }
+
+    /** The end of the reason's key, such as {@code mixins}. */
+    static String kind(Reason reason) { return reason.key().substring(reason.key().lastIndexOf('.') + 1); }
+
+    /** A kind of reason in one or two words. */
+    static String label(String kind) { return I18n.exists("relevo.check." + kind) ? I18n.get("relevo.check." + kind) : I18n.get("relevo.check.other"); }
+
+    static String kinds(List<Reason> reasons) {
+        return reasons.stream().map(reason -> label(kind(reason))).distinct().collect(Collectors.joining(", "));
     }
 
     public static Component text(Reason reason) { return Component.translatable(reason.key(), reason.args().toArray()); }

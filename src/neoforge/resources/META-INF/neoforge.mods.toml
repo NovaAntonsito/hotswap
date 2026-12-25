@@ -5,7 +5,7 @@ license = "MIT"
 [[mods]]
 modId = "relevo"
 version = "${version}"
-displayName = "Relevo"
+displayName = "HotSwap MOD"
 description = "Prende, apaga, agrega y actualiza mods sin cerrar el juego, en mundos de un jugador."
 
 [[dependencies.relevo]]

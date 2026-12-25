@@ -506,80 +506,137 @@ public final class Driver {
         until("connected", 60, () -> mc.player != null && mc.getOverlay() == null);
         expect("not on servers", "REFUSED multiplayer", () -> after(manager().turnOff("sample")));
         expect("sample untouched", ModState.ACTIVE, () -> entry("sample").state());
-        shot("remote", new ModsScreen(relevo(), null), null);
+        open(new ModsScreen(relevo(), null));
+        shot("remote");
     }
 
     // --- pictures ---
 
-    private void shot(String name, net.minecraft.client.gui.screens.Screen screen, String select) throws Exception {
-        onClient(() -> { mc.setScreen(screen); return null; });
-        Thread.sleep(400);
-        if (select != null) {
-            // Through the keyboard, like a player: down until the wanted row is the selected one.
-            onClient(() -> {
-                for (var child : screen.children()) {
-                    if (!(child instanceof net.minecraft.client.gui.components.ObjectSelectionList<?> list)) continue;
-                    screen.setFocused(list);
-                    for (int i = 0; i < list.children().size(); i++) {
-                        screen.keyPressed(264, 0, 0);
-                        var row = list.getSelected();
-                        if (row != null && row.getNarration().getString().contains(select)) break;
-                    }
-                }
-                return null;
-            });
-            Thread.sleep(1500);
-        }
+    private void shot(String name) throws Exception {
+        Thread.sleep(500);
         CompletableFuture<Void> saved = new CompletableFuture<>();
         onClient(() -> { Screenshot.grab(mc.gameDirectory, name + ".png", mc.getMainRenderTarget(), m -> saved.complete(null)); return null; });
         saved.get();
     }
 
-    private void press(String button) throws Exception {
-        onClient(() -> {
-            for (var child : List.copyOf(mc.screen.children())) {
-                if (child instanceof net.minecraft.client.gui.components.Button b && b.getMessage().getString().equals(button)) {
-                    if (!b.active) throw new IllegalStateException(button + " cannot be pressed");
-                    b.onPress();
-                    return null;
-                }
-            }
-            throw new IllegalStateException("No button " + button);
-        });
+    private void open(net.minecraft.client.gui.screens.Screen screen) throws Exception {
+        onClient(() -> { mc.setScreen(screen); return null; });
+        Thread.sleep(200);
     }
 
-    /** Uses the screen as a player would, with the buttons, and takes pictures. */
+    private static <T> void collect(net.minecraft.client.gui.components.events.GuiEventListener widget, Class<T> type, List<T> found) {
+        if (type.isInstance(widget)) found.add(type.cast(widget));
+        if (widget instanceof net.minecraft.client.gui.components.events.ContainerEventHandler parent) parent.children().forEach(child -> collect(child, type, found));
+    }
+
+    private <T> List<T> widgets(Class<T> type) {
+        List<T> found = new ArrayList<>();
+        collect(mc.screen, type, found);
+        return found;
+    }
+
+    /** With the mouse, in the units the game gives a screen, since Relevo's screens use units of their own. */
+    private void clickAt(double x, double y) {
+        var screen = mc.screen;
+        double unit = (double) mc.getWindow().getGuiScaledWidth() / screen.width;
+        if (!screen.mouseClicked(x * unit, y * unit, 0)) throw new IllegalStateException("Nothing to click at " + x + "," + y);
+        screen.mouseReleased(x * unit, y * unit, 0);
+    }
+
+    private void click(String button) throws Exception {
+        onClient(() -> {
+            for (var b : widgets(net.minecraft.client.gui.components.Button.class)) {
+                if (!b.visible || !b.getMessage().getString().startsWith(button)) continue;
+                if (!b.active) throw new IllegalStateException(button + " cannot be pressed");
+                clickAt(b.getX() + b.getWidth() / 2.0, b.getY() + b.getHeight() / 2.0);
+                return null;
+            }
+            throw new IllegalStateException("No button " + button + " in " + mc.screen);
+        });
+        Thread.sleep(300);
+    }
+
+    private void type(String text) throws Exception {
+        onClient(() -> {
+            var box = widgets(net.minecraft.client.gui.components.EditBox.class).getFirst();
+            clickAt(box.getX() + 3, box.getY() + 3);
+            box.setValue("");
+            for (char c : text.toCharArray()) mc.screen.charTyped(c, 0);
+            return null;
+        });
+        Thread.sleep(400);
+    }
+
+    private long buttons(String text) throws Exception {
+        return onClient(() -> widgets(net.minecraft.client.gui.components.Button.class).stream().filter(b -> b.visible && b.getMessage().getString().equals(text)).count());
+    }
+
+    private void settle() throws Exception {
+        until("done", 90, () -> !relevo().isBusy() && mc.getOverlay() == null);
+        Thread.sleep(500);
+    }
+
+    /** Uses the screens as a player would, with the mouse and the keyboard, and takes pictures. */
     private void shots() throws Throwable {
-        shot("1-title", new TitleScreen(), null);
-        shot("2-free", new ModsScreen(relevo(), null), "Sample");
-        shot("3-blocked", new ModsScreen(relevo(), null), "Content");
-        shot("4-novaqol", new ModsScreen(relevo(), null), "Nova QoL");
+        open(new TitleScreen());
+        shot("1-title");
+        open(new ModsScreen(relevo(), null));
+        for (var mod : relevo().mods()) until(mod.id() + " checked", 60, () -> relevo().blockers(mod.id()) != null);
+        shot("2-list");
+        click("Cambiables ahora");
+        shot("3-free");
+        expect("the filter leaves the free ones", List.of(1L, 0L), () -> List.of(buttons("Recargar"), buttons("Ver motivo")));
+        click("Todos");
+        type("nova");
+        expect("the search box finds it", List.of(0L, 1L), () -> List.of(buttons("Recargar"), buttons("Ver motivo")));
+        click("Ver motivo");
+        shot("4-novaqol");
+        expect("no buttons to change it", false, () -> onClient(() -> widgets(net.minecraft.client.gui.components.Button.class).stream()
+                .anyMatch(b -> b.active && b.visible && List.of("Apagar", "Recargar").contains(b.getMessage().getString()))));
+        click("Volver a la lista");
+        type("");
         enterWorld();
         put("sample2", "sample-nuevo.jar");
         until("pending", 15, () -> !relevo().pending().isEmpty());
-        Thread.sleep(700);
-        shot("5-toast", null, null);
-        shot("6-pause", new PauseScreen(true), null);
-        shot("7-pending", new ModsScreen(relevo(), null), "sample-nuevo");
-        press("Cargar");
-        Thread.sleep(300);
-        shot("8-backup", mc.screen, null);
-        press("Hacer copia y seguir");
-        until("done", 90, () -> !relevo().isBusy() && mc.getOverlay() == null);
-        Thread.sleep(500);
-        shot("9-loaded", mc.screen, null);
+        shot("5-toast");
+        open(new PauseScreen(true));
+        shot("6-pause");
+        open(new ModsScreen(relevo(), null));
+        click("Sin cargar 1");
+        until("the jar is read", 20, () -> buttons("Hacer copia y cargar") == 1);
+        shot("7-pending");
+        click("Hacer copia y cargar");
+        settle();
+        shot("8-loaded");
         expect("the buttons loaded the new version", "2", () -> entry("sample").version());
-        shot("10-again", mc.screen, "Sample");
-        press("Apagar");
-        Thread.sleep(300);
-        press("Seguir sin copia");
-        until("done", 90, () -> !relevo().isBusy() && mc.getOverlay() == null);
-        Thread.sleep(500);
-        shot("11-off", mc.screen, null);
+        click("Mods");
+        type("sample");
+        until("checked again", 20, () -> buttons("Apagar") == 1);
+        click("Apagar");
+        shot("9-backup");
+        click("Seguir sin copia");
+        settle();
+        shot("10-off");
         expect("the buttons turned it off", ModState.OFF, () -> entry("sample").state());
-        relevo().load(put("content", "content-2.jar"), false).get();
-        Thread.sleep(300);
-        shot("12-restart", new ModsScreen(relevo(), null), "Content");
+        put("content", "content-2.jar");
+        until("pending", 15, () -> !relevo().pending().isEmpty());
+        type("");
+        click("Sin cargar 1");
+        until("the jar is read", 20, () -> buttons("Dejar para el reinicio") == 1);
+        shot("11-blocked-jar");
+        click("Dejar para el reinicio");
+        settle();
+        click("Registro");
+        shot("12-log");
+        expect("the log tells it", List.of("done", "done", "refused"), () -> relevo().log().lines().stream().map(line -> line.step())
+                .filter(step -> List.of("done", "refused", "failed", "broken").contains(step)).toList());
+        click("Mods");
+        shot("13-waiting");
+        for (int[] size : new int[][] {{854, 480}, {1920, 1080}}) {
+            onClient(() -> { mc.getWindow().setWindowed(size[0], size[1]); return null; });
+            Thread.sleep(1500);
+            shot("14-list-" + size[0]);
+        }
     }
 
     // --- a pack of real mods ---
@@ -602,7 +659,8 @@ public final class Driver {
      * be free, and requests the change of each one that is not, looking for anything that moved.
      */
     private void pack() throws Throwable {
-        shot("pack-1-title", new TitleScreen(), null);
+        open(new TitleScreen());
+        shot("pack-1-title");
         enterWorld();
         inventory("pack-2-inventory");
         List<String> ids = modIds();
@@ -638,16 +696,19 @@ public final class Driver {
         expect("same mods", ids, Driver::modIds);
         if (ModList.get().isLoaded("jei")) jei();
         inventory("pack-3-inventory-after");
-        var screen = new ModsScreen(relevo(), null);
-        shot("pack-4-list", screen, null);
+        open(new ModsScreen(relevo(), null));
         until("every mod checked", 120, () -> { for (String id : ids) if (relevo().blockers(id) == null) return false; return true; });
-        onClient(() -> {
-            for (var child : screen.children()) if (child instanceof net.minecraft.client.gui.components.CycleButton<?> b) b.onPress();
-            return null;
-        });
-        Thread.sleep(300);
-        shot("pack-4-list-free", screen, "Sample");
-        for (String name : System.getProperty("relevotest.names", "").split(",")) if (!name.isEmpty()) shot("pack-5-" + name.replaceAll("\\W", ""), new ModsScreen(relevo(), null), name);
+        shot("pack-4-list");
+        click("Cambiables ahora");
+        shot("pack-4-list-free");
+        click("Todos");
+        for (String name : System.getProperty("relevotest.names", "").split(",")) {
+            if (name.isEmpty()) continue;
+            type(name);
+            click("Ver motivo");
+            shot("pack-5-" + name.replaceAll("\\W", ""));
+            click("Volver a la lista");
+        }
         onClient(() -> { mc.setScreen(null); return null; }); // the list pauses the game
         int time = onServer(() -> server().getTickCount());
         Thread.sleep(3000);

@@ -10,13 +10,17 @@ import dev.novaantonsito.relevo.game.RelevoClient;
 import dev.novaantonsito.relevo.game.WorldBackup;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.function.Function;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.font.FontSet;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
@@ -58,7 +62,7 @@ public final class RelevoMod {
                 } catch (Throwable t) {
                     throw new IllegalStateException(t);
                 }
-            }, FMLPaths.MODSDIR.get());
+            }, FMLPaths.MODSDIR.get(), fonts());
         } catch (IOException e) {
             LOGGER.error("Relevo cannot use its folder, so it stays off", e);
             return;
@@ -70,7 +74,7 @@ public final class RelevoMod {
         NeoForge.EVENT_BUS.addListener((ScreenEvent.Init.Post event) -> {
             Screen screen = event.getScreen();
             if (!(screen instanceof TitleScreen) && !(screen instanceof PauseScreen pause && pause.showsPauseMenu())) return;
-            event.addListener(Button.builder(Component.translatable("relevo.title"), b -> open(screen)).bounds(4, 4, 60, 20).build());
+            event.addListener(Button.builder(Component.translatable("relevo.title"), b -> open(screen)).bounds(4, 4, 80, 20).build());
         });
         NeoForge.EVENT_BUS.addListener((GameShuttingDownEvent event) -> {
             try {
@@ -79,6 +83,16 @@ public final class RelevoMod {
                 LOGGER.warn("The keys of the mods left off go back to their defaults", e);
             }
         });
+    }
+
+    /** The screens use letters of their own, and the game only hands out the ones already in use. */
+    private static Function<ResourceLocation, FontSet> fonts() {
+        try {
+            return Internals.get(Font.class, Minecraft.getInstance().font, "fonts");
+        } catch (Throwable t) {
+            LOGGER.warn("The screens will use the game's letters", t);
+            return null;
+        }
     }
 
     private static void open(Screen parent) { Minecraft.getInstance().setScreen(new ModsScreen(client, parent)); }

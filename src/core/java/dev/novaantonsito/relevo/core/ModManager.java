@@ -36,6 +36,7 @@ public final class ModManager<R, P> {
     private final Collection<InstalledMod> knownCopies = new ArrayList<>();
     private final AtomicBoolean busy = new AtomicBoolean();
     private volatile boolean broken;
+    private volatile BiConsumer<String, String> steps = (step, mod) -> {};
 
     public ModManager(Platform<R, P> platform, JarInspector inspector, JarCopies copies, BiConsumer<String, Throwable> log) {
         this.platform = platform;
@@ -43,6 +44,9 @@ public final class ModManager<R, P> {
         this.copies = copies;
         this.log = log;
     }
+
+    /** Told about each step of a change as it happens: remove, start, check or back, and the name of the mod. */
+    public void onStep(BiConsumer<String, String> steps) { this.steps = steps; }
 
     public boolean isBusy() { return busy.get(); }
 
@@ -72,6 +76,9 @@ public final class ModManager<R, P> {
         return sources.getOrDefault(id, mod == null ? null : mod.jar());
     }
 
+    /** Names of the running mods that use this one. */
+    public List<String> usersOf(String id) { return DependencyCheck.usersOf(id, platform.mods()).stream().map(InstalledMod::name).toList(); }
+
     /** Why this running mod cannot be turned off or reloaded live. Reads its jar, so not for every frame. */
     public List<Reason> blockers(String id) {
         InstalledMod mod = find(platform.mods(), id);
@@ -89,6 +96,28 @@ public final class ModManager<R, P> {
             }
         }
         return reasons.stream().distinct().toList();
+    }
+
+    /** What a jar brings. {@code mod} is null when it is not a mod. {@code reasons} is empty when it can be loaded now. */
+    public record Preview(InstalledMod mod, List<Reason> reasons) {}
+
+    /** Reads a jar that is not running and starts nothing. */
+    public Preview preview(Path jar) throws Throwable {
+        Path copy = copies.copy(jar);
+        P prepared = null;
+        try {
+            List<Reason> reasons = new ArrayList<>(inspector.inspect(copy));
+            if (reasons.contains(Reason.of("not_a_mod"))) return new Preview(null, reasons);
+            prepared = platform.prepare(copy);
+            InstalledMod mod = platform.describe(prepared);
+            reasons.addAll(platform.blockersToStart(prepared));
+            if (find(platform.mods(), mod.id()) != null) reasons.addAll(blockers(mod.id()));
+            reasons.addAll(DependencyCheck.problems(mod, platform.mods().stream().filter(m -> !m.id().equals(mod.id())).toList()));
+            return new Preview(mod, reasons.stream().distinct().toList());
+        } finally {
+            if (prepared != null) platform.discard(prepared);
+            drop(copy);
+        }
     }
 
     public Outcome turnOff(String id) {
@@ -173,7 +202,8 @@ public final class ModManager<R, P> {
             }
 
             R old = oldId == null ? null : platform.running(oldId);
-            Outcome outcome = apply(old, prepared);
+            InstalledMod leaving = oldId == null ? null : find(platform.mods(), oldId);
+            Outcome outcome = apply(old, prepared, leaving, incoming);
             if (outcome.done()) {
                 keep = prepared != null;
                 InstalledMod before = oldId == null ? null : find(knownCopies, oldId);
@@ -206,15 +236,22 @@ public final class ModManager<R, P> {
         return new Outcome(Outcome.Kind.REFUSED, distinct);
     }
 
-    private Outcome apply(R old, P incoming) throws Throwable {
+    private Outcome apply(R old, P incoming, InstalledMod leaving, InstalledMod entering) throws Throwable {
+        String subject = entering != null ? nameOf(entering) : nameOf(leaving);
         Transaction tx = new Transaction();
         List<R> started = new ArrayList<>();
         List<Reason> problems = new ArrayList<>();
         try {
             platform.whilePaused(() -> {
                 try {
-                    if (old != null) platform.remove(old, tx);
-                    if (incoming != null) started.add(platform.start(incoming, tx));
+                    if (old != null) {
+                        steps.accept("remove", nameOf(leaving));
+                        platform.remove(old, tx);
+                    }
+                    if (incoming != null) {
+                        steps.accept("start", nameOf(entering));
+                        started.add(platform.start(incoming, tx));
+                    }
                 } catch (Throwable t) {
                     // Undone here, before the world moves again, so no tick ever sees half a change.
                     try {
@@ -226,6 +263,7 @@ public final class ModManager<R, P> {
                     throw t;
                 }
             });
+            steps.accept("check", subject);
             platform.refresh();
             if (old != null) problems.addAll(platform.verifyGone(old));
             for (R mod : started) problems.addAll(platform.verifyRunning(mod));
@@ -240,6 +278,7 @@ public final class ModManager<R, P> {
             if (old != null) platform.release(old);
             return new Outcome(Outcome.Kind.DONE, List.of());
         }
+        steps.accept("back", nameOf(leaving != null ? leaving : entering));
         try {
             platform.whilePaused(tx::rollback);
             platform.refresh();
@@ -259,6 +298,8 @@ public final class ModManager<R, P> {
         broken = true;
         return new Outcome(Outcome.Kind.BROKEN, List.of(Reason.of("failed", describe(t))));
     }
+
+    private static String nameOf(InstalledMod mod) { return mod.name() + " " + mod.version(); }
 
     private static InstalledMod find(Collection<InstalledMod> mods, String id) {
         return mods.stream().filter(m -> m.id().equals(id)).findFirst().orElse(null);
