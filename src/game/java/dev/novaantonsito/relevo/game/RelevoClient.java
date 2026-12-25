@@ -5,6 +5,7 @@ import dev.novaantonsito.relevo.core.ModManager;
 import dev.novaantonsito.relevo.core.ModsFolder;
 import dev.novaantonsito.relevo.core.Outcome;
 import dev.novaantonsito.relevo.core.Reason;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -15,6 +16,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -42,6 +44,8 @@ public final class RelevoClient {
     private final Set<Path> pending = new LinkedHashSet<>();
     private final Map<String, List<Reason>> blockers = new ConcurrentHashMap<>();
     private final Set<String> checking = ConcurrentHashMap.newKeySet();
+    private DownloadsClient downloads;
+    private volatile ModsFolder mods;
     private volatile boolean busy;
     private volatile Component message = Component.empty();
 
@@ -61,15 +65,15 @@ public final class RelevoClient {
     public void watchFolder() {
         watcher.execute(() -> {
             try {
-                ModsFolder mods = new ModsFolder(folder);
-                watcher.scheduleWithFixedDelay(() -> look(mods), 2, 2, TimeUnit.SECONDS);
+                mods = new ModsFolder(folder);
+                watcher.scheduleWithFixedDelay(() -> look(), 2, 2, TimeUnit.SECONDS);
             } catch (Exception e) {
                 LOGGER.error("Cannot watch {}", folder, e);
             }
         });
     }
 
-    private void look(ModsFolder mods) {
+    private void look() {
         try {
             for (Path jar : mods.poll()) {
                 synchronized (pending) { pending.add(jar); }
@@ -82,6 +86,37 @@ public final class RelevoClient {
             LOGGER.warn("Cannot look at {}", folder, e);
         }
     }
+
+    /** A jar the player already agreed to, so nobody asks about it. */
+    public void arrived(Path jar) throws IOException {
+        if (mods != null) mods.accept(jar);
+        ignore(jar);
+    }
+
+    interface Work<T> { T run() throws Exception; }
+
+    /** Runs {@code work} while no other change can start, with a copy of the world first if {@code backUp}. */
+    <T> T exclusively(boolean backUp, Work<T> work) throws Exception {
+        try {
+            return changes.submit(() -> {
+                busy = true;
+                try {
+                    if (backUp) LOGGER.info("World saved to {}", backup.make());
+                    return work.run();
+                } finally {
+                    blockers.clear();
+                    busy = false;
+                }
+            }).get();
+        } catch (ExecutionException e) {
+            throw e.getCause() instanceof Exception cause ? cause : e;
+        }
+    }
+
+    /** Null when mods cannot be downloaded in this game. */
+    public DownloadsClient downloads() { return downloads; }
+
+    public void downloads(DownloadsClient downloads) { this.downloads = downloads; }
 
     public Path folder() { return folder; }
 

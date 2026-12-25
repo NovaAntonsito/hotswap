@@ -5,11 +5,16 @@ import com.mojang.logging.LogUtils;
 import dev.novaantonsito.relevo.core.JarCopies;
 import dev.novaantonsito.relevo.core.JarInspector;
 import dev.novaantonsito.relevo.core.ModManager;
+import dev.novaantonsito.relevo.core.download.Downloads;
+import dev.novaantonsito.relevo.core.download.Modrinth;
+import dev.novaantonsito.relevo.game.DownloadsClient;
+import dev.novaantonsito.relevo.game.DownloadsScreen;
 import dev.novaantonsito.relevo.game.ModsScreen;
 import dev.novaantonsito.relevo.game.RelevoClient;
 import dev.novaantonsito.relevo.game.WorldBackup;
 import java.io.IOException;
 import java.nio.file.Path;
+import net.minecraft.SharedConstants;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
@@ -20,6 +25,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.event.lifecycle.FMLLoadCompleteEvent;
 import net.neoforged.fml.loading.FMLPaths;
@@ -64,6 +70,14 @@ public final class RelevoMod {
             return;
         }
         client.watchFolder();
+        try {
+            String version = ModList.get().getModContainerById(ID).orElseThrow().getModInfo().getVersion().toString();
+            Modrinth modrinth = new Modrinth(Modrinth.API, Modrinth.FILES, "Relevo/" + version + " (Minecraft mod)", "neoforge", SharedConstants.getCurrentVersion().getName());
+            client.downloads(new DownloadsClient(client, new Downloads(modrinth, manager, client.folder(), FMLPaths.GAMEDIR.get().resolve(".relevo"),
+                    new NeoForgeRules().metadataPath(), client::arrived, LOGGER::warn), DownloadsClient.CURSEFORGE_NEOFORGE));
+        } catch (IOException e) {
+            LOGGER.error("Mods cannot be downloaded", e);
+        }
         NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> {
             while (OPEN.consumeClick()) open(null);
         });
@@ -71,6 +85,9 @@ public final class RelevoMod {
             Screen screen = event.getScreen();
             if (!(screen instanceof TitleScreen) && !(screen instanceof PauseScreen pause && pause.showsPauseMenu())) return;
             event.addListener(Button.builder(Component.translatable("relevo.title"), b -> open(screen)).bounds(4, 4, 60, 20).build());
+            if (client.downloads() == null) return;
+            event.addListener(Button.builder(Component.translatable("relevo.download.open"), b -> Minecraft.getInstance().setScreen(new DownloadsScreen(client, screen)))
+                    .bounds(4, 28, 80, 20).build());
         });
         NeoForge.EVENT_BUS.addListener((GameShuttingDownEvent event) -> {
             try {

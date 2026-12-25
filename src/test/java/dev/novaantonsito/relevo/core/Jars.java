@@ -17,8 +17,8 @@ import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 
 /** Small jars and a set of rules made up for the tests. */
-final class Jars {
-    static final JarRules RULES = new JarRules() {
+public final class Jars {
+    public static final JarRules RULES = new JarRules() {
         @Override public String metadataPath() { return "mod.txt"; }
         @Override public List<StartupFile> startupFiles() { return List.of(new StartupFile("nested/", Reason.of("nested_jars"))); }
         @Override public Set<String> worldDataFolders() { return Set.of("worldgen/biome"); }
@@ -30,7 +30,7 @@ final class Jars {
     private Jars() {}
 
     /** The description is {@code id version dependency...}, which FakePlatform reads. */
-    static Path write(Path jar, String description, Map<String, byte[]> files) throws IOException {
+    public static Path write(Path jar, String description, Map<String, byte[]> files) throws IOException {
         Map<String, byte[]> all = new TreeMap<>(files);
         if (description != null) all.put("mod.txt", description.getBytes(StandardCharsets.UTF_8));
         try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(jar))) {

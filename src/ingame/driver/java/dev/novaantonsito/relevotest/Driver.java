@@ -88,6 +88,7 @@ public final class Driver {
                 case "soak-sample" -> soak("sample");
                 case "soak-novaqol" -> soak("novaqol");
                 case "remote" -> remote();
+                case "download" -> download();
                 case "shots" -> shots();
                 case "pack" -> pack();
                 case "pack-soak" -> packSoak();
@@ -734,5 +735,71 @@ public final class Driver {
         onClient(() -> { Screenshot.grab(mc.gameDirectory, name + ".png", mc.getMainRenderTarget(), m -> saved.complete(null)); return null; });
         saved.get();
         onClient(() -> { mc.setScreen(null); return null; });
+    }
+
+    /** With the real Modrinth. {@code build-guide} may load live and {@code jade} does. */
+    private void download() throws Throwable {
+        var downloads = relevo().downloads();
+        shot("d1-search", new dev.novaantonsito.relevo.game.DownloadsScreen(relevo(), null), null);
+        until("popular mods", 60, () -> !downloads.isSearching());
+        Thread.sleep(500);
+        shot("d2-popular", mc.screen, null);
+        expect("a page of mods", 50, () -> downloads.rows().size());
+        expect("scrolling to the end brings more", 100, () -> {
+            onClient(() -> { downloads.searchMore(""); return null; });
+            until("more", 60, () -> !downloads.isSearching());
+            return downloads.rows().size();
+        });
+        for (String slug : System.getProperty("relevotest.names", "build-guide,jade").split(",")) {
+            type(slug.replace('-', ' '));
+            until("results", 60, () -> !downloads.isSearching() && downloads.rows().stream().anyMatch(r -> r.project().slug().equals(slug)));
+            Thread.sleep(300);
+            var project = downloads.rows().stream().filter(r -> r.project().slug().equals(slug)).findFirst().orElseThrow().project();
+            shot("d3-" + slug, mc.screen, project.title());
+            press("Instalar");
+            until("plan", 60, () -> !downloads.isBusy() && !(mc.screen instanceof dev.novaantonsito.relevo.game.DownloadsScreen));
+            Thread.sleep(300);
+            shot("d4-" + slug, mc.screen, null);
+            press("Descargar");
+            until("installed", 120, () -> !downloads.isBusy() && mc.getOverlay() == null);
+            Thread.sleep(500);
+            shot("d5-" + slug, mc.screen, null);
+            results.add("info " + slug + " | " + downloads.message().getString());
+            expect(slug + " is marked as installed", true, () -> downloads.isInstalled(project));
+        }
+        expect("nobody asks about jars that were agreed to", List.of(), () -> { Thread.sleep(5000); return relevo().pending(); });
+        results.add("info mods | " + relevo().mods().stream().map(m -> m.id() + " " + m.state()).toList());
+        shot("d6-mods", new ModsScreen(relevo(), null), null);
+        // An old version, to update it with a world open.
+        enterWorld();
+        expect("updates are found", true, () -> {
+            onClient(() -> { mc.setScreen(new dev.novaantonsito.relevo.game.DownloadsScreen(relevo(), null)); return null; });
+            press("Novedades");
+            until("updates", 60, () -> !downloads.isSearching() && !downloads.rows().isEmpty());
+            return downloads.rows().getFirst().update() != null;
+        });
+        Thread.sleep(300);
+        var old = downloads.rows().getFirst().update();
+        shot("d7-updates", mc.screen, old.project().title());
+        press("Actualizar");
+        until("plan", 60, () -> !downloads.isBusy() && !(mc.screen instanceof dev.novaantonsito.relevo.game.DownloadsScreen));
+        Thread.sleep(400);
+        shot("d7b-confirm", mc.screen, null);
+        press("Descargar");
+        until("updated", 120, () -> !downloads.isBusy() && mc.getOverlay() == null);
+        results.add("info update | " + downloads.message().getString() + " | backups " + (Files.isDirectory(Path.of("backups")) ? Files.list(Path.of("backups")).count() : 0)
+                + " | " + relevo().mods().stream().filter(m -> m.name().equals(old.project().title())).toList());
+        expect("the old jar is gone and the new one is there", "false true", () -> Files.exists(old.installed().jar()) + " " + Files.exists(MODS.resolve(old.version().fileName())));
+        Thread.sleep(300);
+        shot("d8-updated", mc.screen, null);
+    }
+
+    private void type(String text) throws Exception {
+        onClient(() -> {
+            mc.screen.children().stream().filter(c -> c instanceof net.minecraft.client.gui.components.EditBox).findFirst()
+                    .ifPresent(box -> ((net.minecraft.client.gui.components.EditBox) box).setValue(text));
+            return null;
+        });
+        Thread.sleep(900);
     }
 }
