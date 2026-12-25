@@ -1,5 +1,27 @@
 # HotSwap MOD
 
+## ⚠ Advertencia
+
+> **El código de este mod fue generado con IA.**
+>
+> Estoy en contra de usar IA en el trabajo creativo de los mods, como el arte, las animaciones y las texturas. Para mí, la IA es una muy buena herramienta, pero **solo para código**.
+>
+> Creé este mod porque vi la necesidad de una herramienta que ayude a jugadores y creadores a depurar mods y acelerar su desarrollo.
+>
+> Si prefieres no apoyar este mod, está bien. Puedes apoyar este otro proyecto: [Hotwire](https://modrinth.com/mod/irenehotwire).
+
+## ⚠ Disclaimer
+
+> **This mod's code was generated with AI.**
+>
+> I'm against using AI for the creative side of modding, such as art, animations, and textures. To me, AI is a very good tool, but **only for code**.
+>
+> I created this mod because I saw the need for a tool that helps players and creators debug mods and speed up their development.
+>
+> If you'd rather not support this mod, that's fine. You can support this other project instead: [Hotwire](https://modrinth.com/mod/irenehotwire).
+
+## Resumen
+
 Prende, apaga, agrega y actualiza mods sin cerrar el juego. Minecraft 1.21.1, NeoForge 21.1, Java 21, solo en mundos de un jugador.
 
 **Sirve sobre todo para mods de lógica y recursos, como los que uno está programando.** Los mods populares casi siempre necesitan reinicio (ver Límites).
@@ -8,6 +30,7 @@ Prende, apaga, agrega y actualiza mods sin cerrar el juego. Minecraft 1.21.1, Ne
 
 - Muestra todos los mods con su estado: activo, apagado o necesita reinicio, y cuáles se pueden cambiar ahora.
 - Prende, apaga y recarga los que se puede, sin salir del mundo.
+- Explica por qué un mod pide reinicio y guarda un registro de cada cambio de la sesión.
 - Avisa cuando aparece o cambia un jar en `mods`, y no lo carga hasta que lo pidas.
 - Revisa cada jar antes de tocarlo. Si algo no se puede aplicar entero, no cambia nada y dice por qué.
 - Si la recarga falla, vuelve a la versión anterior y lo comprueba.
@@ -19,7 +42,7 @@ Prende, apaga, agrega y actualiza mods sin cerrar el juego. Minecraft 1.21.1, Ne
 
 1. Poné `relevo-neoforge-1.21.1-<versión>.jar` en `mods`.
 2. Abrí la lista con F7, o con el botón HotSwap del menú principal o de pausa.
-3. Elegí un mod y usá Prender, Apagar o Recargar.
+3. Usá los botones de cada tarjeta. En las pestañas están los jars sin cargar y el registro.
 
 ## Descargas
 
@@ -85,4 +108,4 @@ HotSwap es un proyecto aparte, escrito desde cero para NeoForge. No usa código,
 
 ## Licencia
 
-MIT, ver `LICENSE`.
+MIT, ver `LICENSE`. La letra de las pantallas es [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), con licencia OFL.
