@@ -1,4 +1,4 @@
-# Relevo
+# HotSwap MOD
 
 Prende, apaga, agrega y actualiza mods sin cerrar el juego. Minecraft 1.21.1, NeoForge 21.1, Java 21, solo en mundos de un jugador.
 
