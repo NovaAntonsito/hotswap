@@ -2,10 +2,10 @@
 # Usage: run.sh <scenario> <java> [folder with novaqol.jar, novaqol1.jar and novaqol2.jar]
 # With PROD=<folder>, uses an installed NeoForge (its arguments in jvm.txt and game.txt) and not the development one.
 # With LOADER=forge, tests the Forge build, which needs PROD (Forge's arguments and main.txt) and, for remote, PROD/server.
-# Needs `gradle ingameJars` first. Plays in run-<scenario>, a folder of its own; touches no .minecraft.
+# Needs `gradle ingameJars` first. Plays in run-<scenario>$PART, a folder of its own; touches no .minecraft.
 set -e
 cd "$(dirname "$0")/../.."; ROOT=$PWD; S=$1; J=$2; NOVA=$3
-LOADER=${LOADER:-neoforge}; B=build; R=$ROOT/run-$S; [ $LOADER = forge ] && { B=forge/build; R=$ROOT/run-forge-$S; }
+LOADER=${LOADER:-neoforge}; B=build; R=$ROOT/run-$S$PART; [ $LOADER = forge ] && { B=forge/build; R=$ROOT/run-forge-$S; }
 rm -rf "$R"; mkdir -p "$R/mods"; JARS=$R/jars; mkdir "$JARS"
 cp $B/ingame/*.jar "$JARS/"; [ -n "$NOVA" ] && cp "$NOVA"/*.jar "$JARS/"
 cp $B/libs/hotswap-*.jar "$JARS/hotswaptest.jar" "$R/mods/"; rm "$JARS/hotswaptest.jar"
@@ -17,6 +17,9 @@ case $S in
   pack|pack-soak) cp "$PACK"/*.jar "$R/mods/"; LANG_CODE=es_ar # PACK=<folder with the mods to try>
     [ -d "$PACK/../config" ] && cp -r "$PACK/../config" "$R/";;
   download) LANG_CODE=es_ar; [ -n "$OLD" ] && cp "$OLD"/*.jar "$R/mods/";; # OLD=<folder with an old version of a mod of Modrinth>. Needs the network
+  mixins*) mkdir "$R/config"; echo experimental-mixins=true > "$R/config/hotswap.properties"
+    [ $S = mixins-startup ] && cp "$JARS/mixed1.jar" "$R/mods/mixed.jar"; [ $S = mixins-shots ] && LANG_CODE=es_ar
+    [ -n "$REAL" ] && ln -s "$REAL"/*.jar "$JARS/";; # mixins-real: REAL=<folder with the jars>, NAMES=<a+b,c>, DONE=<file with what was already tried>
   soak-novaqol) cp "$JARS/novaqol1.jar" "$R/mods/novaqol.jar";;
 esac
 if [ $S = refusals ]; then
@@ -52,7 +55,7 @@ else
 fi
 cd "$R"
 timeout ${LIMIT:-560} xvfb-run -a -s '-screen 0 1280x720x24' "$J" -Xmx${HEAP:-3G} -XX:+UseG1GC "${LAUNCH[@]}" \
-  $NET -Dhotswaptest.scenario=$S -Dhotswaptest.jars="$JARS" ${NAMES:+-Dhotswaptest.names="$NAMES"} ${DUMP:+-Dhotswaptest.dump="$DUMP"} "${PROGRAM[@]}" --width ${WIDE:-1280} --height ${TALL:-720} > log.txt 2>&1 || true
+  $NET -Dhotswaptest.scenario=$S -Dhotswaptest.jars="$JARS" ${NAMES:+-Dhotswaptest.names="$NAMES"} ${DONE:+-Dhotswaptest.done="$DONE"} ${DUMP:+-Dhotswaptest.dump="$DUMP"} "${PROGRAM[@]}" --width ${WIDE:-1280} --height ${TALL:-720} > log.txt 2>&1 || true
 [ $S = title ] && { grep -q '^key_key.sample.go:key.keyboard.j' options.txt && echo 'ok   the key of a mod left off is saved' || echo 'FAIL the key of a mod left off is saved'; } >> results.txt
 [ $S = remote ] && { grep -qi 'hotswap.*exception\|Failed to start' "$V/log.txt" || ! grep -q 'Done (' "$V/log.txt"; } && echo 'FAIL the server starts with HotSwap installed' >> results.txt
 echo "== $S"; cat results.txt 2>/dev/null || { echo 'FAIL no results'; tail -30 log.txt; }

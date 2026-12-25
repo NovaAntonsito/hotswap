@@ -1,0 +1,6 @@
+{
+  "required": true,
+  "package": "shares.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": ["AbilitiesMixin"]
+}

@@ -25,7 +25,8 @@ public final class HotSwapMod {
 
     private static void start() {
         String version = ModList.get().getModFileById(HotSwap.ID).versionString();
-        if (!HotSwap.start(new NeoForgePlatform(), new NeoForgeRules(), FMLPaths.MODSDIR.get(), version, new HotSwap.Loader("neoforge", DownloadsClient.CURSEFORGE_NEOFORGE))) return;
+        NeoForgeRules rules = new NeoForgeRules();
+        if (!HotSwap.start(new NeoForgePlatform(rules), rules, FMLPaths.MODSDIR.get(), version, new HotSwap.Loader("neoforge", DownloadsClient.CURSEFORGE_NEOFORGE))) return;
         NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> HotSwap.onTick());
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, (ScreenEvent.Init.Post event) -> HotSwap.onScreen(event.getScreen(), event::addListener));
         NeoForge.EVENT_BUS.addListener((GameShuttingDownEvent event) -> HotSwap.onClose());

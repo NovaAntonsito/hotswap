@@ -23,7 +23,7 @@ public final class ModManager<R, P> {
 
     private record Waiting(InstalledMod mod, List<Reason> reasons) {}
 
-    private record Off(InstalledMod mod, Path source) {}
+    private record Off(InstalledMod mod, Path source, boolean closesWorld) {}
 
     private final Platform<R, P> platform;
     private final JarInspector inspector;
@@ -82,18 +82,25 @@ public final class ModManager<R, P> {
     /** Names of the running mods that use this one. */
     public List<String> usersOf(String id) { return DependencyCheck.usersOf(id, platform.mods()).stream().map(InstalledMod::name).toList(); }
 
+    /** Whether turning this mod on or off closes the world first. */
+    public boolean closesWorld(String id) {
+        synchronized (this) { if (off.containsKey(id)) return off.get(id).closesWorld; }
+        return find(platform.mods(), id) != null && platform.closesWorldToRemove(platform.running(id));
+    }
+
     /** Why this running mod cannot be turned off or reloaded live. Reads its jar, so not for every frame. */
     public List<Reason> blockers(String id) {
         InstalledMod mod = find(platform.mods(), id);
         if (mod == null) return List.of(Reason.of("not_running"));
-        List<Reason> reasons = new ArrayList<>(platform.blockersToRemove(platform.running(id)));
+        R running = platform.running(id);
+        List<Reason> reasons = new ArrayList<>(platform.blockersToRemove(running));
         for (InstalledMod user : DependencyCheck.usersOf(id, platform.mods())) reasons.add(Reason.of("used_by", user.name()));
         Path jar = moved.getOrDefault(id, mod.jar());
         if (jar == null) {
             if (reasons.isEmpty()) reasons.add(Reason.of("no_jar"));
         } else {
             try {
-                reasons.addAll(inspector.inspect(jar));
+                reasons.addAll(platform.stillStoppingRemoval(running, inspector.inspect(jar)));
             } catch (IOException e) {
                 log.accept("Cannot read " + jar, e);
                 reasons.add(Reason.of("unreadable", jar.getFileName().toString()));
@@ -106,9 +113,10 @@ public final class ModManager<R, P> {
         return exclusive(() -> {
             InstalledMod mod = find(platform.mods(), id);
             Path source = sourceOf(id); // before the change forgets it
+            boolean closesWorld = closesWorld(id);
             Outcome outcome = change(id, null, false);
             if (outcome.done()) {
-                synchronized (this) { off.put(id, new Off(mod, source)); }
+                synchronized (this) { off.put(id, new Off(mod, source, closesWorld)); }
             }
             return outcome;
         });
@@ -137,14 +145,16 @@ public final class ModManager<R, P> {
     /**
      * What would happen with some jars that would enter the mods folder together. {@code problems}
      * would also stop them after a restart; {@code restart} only stops them from entering live.
+     * {@code closesWorld} means that entering live closes the world first.
      */
-    public record Review(List<InstalledMod> mods, List<Reason> problems, List<Reason> restart) {}
+    public record Review(List<InstalledMod> mods, List<Reason> problems, List<Reason> restart, boolean closesWorld) {}
 
     /** Checks the jars without running their code. {@code afterRestart} are the ids any other jar of the folder brings. */
     public Review review(List<Path> jars, Collection<String> afterRestart) {
         List<InstalledMod> mods = new ArrayList<>();
         List<Reason> problems = new ArrayList<>();
         List<Reason> restart = new ArrayList<>();
+        boolean closesWorld = false;
         for (Path jar : jars) {
             try {
                 List<Reason> reasons = inspector.inspect(jar);
@@ -152,9 +162,10 @@ public final class ModManager<R, P> {
                     restart.add(Reason.of("library")); // a wrapper around other jars, which only the loader opens
                     continue;
                 }
-                restart.addAll(reasons);
-                P prepared = platform.prepare(jar);
+                P prepared = platform.prepare(jar, reasons);
                 try {
+                    restart.addAll(platform.stillStopping(prepared, reasons));
+                    closesWorld |= platform.closesWorldToStart(prepared);
                     mods.add(platform.describe(prepared));
                     restart.addAll(platform.blockersToStart(prepared));
                 } finally {
@@ -173,7 +184,10 @@ public final class ModManager<R, P> {
             waiting.forEach((id, w) -> later.put(id, w.mod));
         }
         for (InstalledMod mod : mods) {
-            if (now.containsKey(mod.id())) restart.addAll(blockers(mod.id()));
+            if (now.containsKey(mod.id())) {
+                restart.addAll(blockers(mod.id()));
+                closesWorld |= closesWorld(mod.id());
+            }
             now.put(mod.id(), mod);
             later.put(mod.id(), mod);
         }
@@ -187,7 +201,7 @@ public final class ModManager<R, P> {
                 if (!brought) problems.add(reason);
             }
         }
-        return new Review(mods, problems.stream().distinct().toList(), restart.stream().distinct().toList());
+        return new Review(mods, problems.stream().distinct().toList(), restart.stream().distinct().toList(), closesWorld);
     }
 
     private static boolean isMissing(Reason reason) { return reason.key().equals(Reason.of("missing_dependency").key()); }
@@ -267,7 +281,8 @@ public final class ModManager<R, P> {
                 copy = copies.copy(source);
                 List<Reason> reasons = new ArrayList<>(inspector.inspect(copy));
                 if (reasons.contains(Reason.of("not_a_mod"))) return new Outcome(Outcome.Kind.REFUSED, reasons);
-                prepared = platform.prepare(copy);
+                prepared = platform.prepare(copy, reasons);
+                reasons = new ArrayList<>(platform.stillStopping(prepared, reasons));
                 incoming = platform.describe(prepared);
                 if (oldId != null && !oldId.equals(incoming.id())) return Outcome.refused(Reason.of("other_mod", incoming.name()));
                 reasons.addAll(platform.blockersToStart(prepared));
@@ -286,6 +301,7 @@ public final class ModManager<R, P> {
 
             R old = oldId == null ? null : platform.running(oldId);
             InstalledMod leaving = oldId == null ? null : find(platform.mods(), oldId);
+            if ((prepared != null && platform.closesWorldToStart(prepared)) || (old != null && platform.closesWorldToRemove(old))) platform.closeWorld();
             Outcome outcome = apply(old, prepared, leaving, incoming);
             if (outcome.done()) {
                 keep = prepared != null;

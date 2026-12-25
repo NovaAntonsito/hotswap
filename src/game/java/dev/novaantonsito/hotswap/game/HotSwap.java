@@ -70,6 +70,7 @@ public final class HotSwap {
     }
 
     private static Path copyWorld() throws Exception {
+        if (Minecraft.getInstance().getSingleplayerServer() == null) return WorldBackup.makeOfLast();
         try {
             return WorldBackup.make(Internals.get(MinecraftServer.class, Minecraft.getInstance().getSingleplayerServer(), "storageSource"));
         } catch (Exception | Error e) {
@@ -125,7 +126,7 @@ public final class HotSwap {
         }
     }
 
-    private static void open(Screen parent) { Minecraft.getInstance().setScreen(new ModsScreen(client, parent)); }
+    static void open(Screen parent) { Minecraft.getInstance().setScreen(new ModsScreen(client, parent)); }
 
     public static HotSwapClient client() { return client; }
 

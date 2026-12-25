@@ -17,6 +17,8 @@ final class DetailScreen extends HotSwapScreen {
     /** What is looked for in every mod that has a jar of its own. */
     private static final List<String> CHECKS = List.of("mixins", "access_transformer", "coremod", "content", "network", "startup_event",
             "nested_jars", "services", "world_data", "permanent_call", "thread", "plugin", "used_by");
+    /** The experimental mode deals with the others. */
+    private static final List<String> CHECKS_WITH_MIXINS = List.of("coremod", "content", "startup_event", "world_data", "permanent_call", "thread", "plugin", "used_by");
     /** With one of these the rest was not looked at, so nothing can be said about it. */
     private static final Set<String> CUT_SHORT = Set.of("protected", "language", "no_jar", "nested", "library", "unreadable", "failed", "not_a_mod", "not_running");
 
@@ -46,9 +48,9 @@ final class DetailScreen extends HotSwapScreen {
         side = Math.min(190, contentWidth() / 3);
         int half = (side - 18 - 4) / 2, y = bottom() - 9 - BAR;
         button(FlatButton.Kind.OUTLINE, "list", LEFT + 9, y, side - 18, BAR, this::back);
-        off = button(FlatButton.Kind.OUTLINE, "off", LEFT + 9, y - BAR - 4, half, BAR, () -> confirm(up -> hotswap.turnOff(mod, up)));
-        reload = button(FlatButton.Kind.STRONG, "reload", LEFT + 9 + half + 4, y - BAR - 4, half, BAR, () -> confirm(up -> hotswap.reload(mod, up)));
-        on = button(FlatButton.Kind.STRONG, "on", LEFT + 9, y - BAR - 4, side - 18, BAR, () -> confirm(up -> hotswap.turnOn(mod, up)));
+        off = button(FlatButton.Kind.OUTLINE, "off", LEFT + 9, y - BAR - 4, half, BAR, () -> confirm(id, up -> hotswap.turnOff(mod, up)));
+        reload = button(FlatButton.Kind.STRONG, "reload", LEFT + 9 + half + 4, y - BAR - 4, half, BAR, () -> confirm(id, up -> hotswap.reload(mod, up)));
+        on = button(FlatButton.Kind.STRONG, "on", LEFT + 9, y - BAR - 4, side - 18, BAR, () -> confirm(id, up -> hotswap.turnOn(mod, up)));
         int x = LEFT + side + GAP;
         checks = addRenderableWidget(new Scroll<>(this, x + 11, top() + 22, width - LEFT - x - 14, bottom() - top() - 26, TextLine.HEIGHT));
         shown = null;
@@ -96,9 +98,9 @@ final class DetailScreen extends HotSwapScreen {
             lines.addAll(row(room, false, kind, HotSwapClient.text(same)));
         }
         if (mod.state() == ModState.ACTIVE && found.stream().noneMatch(CUT_SHORT::contains)) {
-            for (String kind : CHECKS) if (!found.contains(kind)) lines.addAll(row(room, true, kind, Component.translatable("hotswap.check.none")));
+            for (String kind : hotswap.closesWorld(id) ? CHECKS_WITH_MIXINS : CHECKS) if (!found.contains(kind)) lines.addAll(row(room, true, kind, Component.translatable("hotswap.check.none")));
         }
-        Component end = Component.translatable(mod.state() == ModState.NEEDS_RESTART ? "hotswap.detail.waiting" : blockers.isEmpty() ? "hotswap.detail.free" : "hotswap.detail.blocked");
+        Component end = Component.translatable(mod.state() == ModState.NEEDS_RESTART ? "hotswap.detail.waiting" : blockers.isEmpty() ? hotswap.closesWorld(id) ? "hotswap.detail.closes_world" : "hotswap.detail.free" : "hotswap.detail.blocked");
         lines.addAll(TextLine.row(font, room, List.of(), Component.empty(), Look.TEXT));
         lines.addAll(TextLine.row(font, room, List.of(), end, Look.TEXT));
         return lines;

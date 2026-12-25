@@ -143,6 +143,9 @@ public final class HotSwapClient {
 
     Path sourceOf(String id) { return manager.sourceOf(id); }
 
+    /** Whether changing this mod closes the world first. */
+    boolean closesWorld(String id) { return manager.closesWorld(id); }
+
     List<String> usersOf(String id) { return manager.usersOf(id); }
 
     /** Null when mods can be changed now. */
@@ -168,7 +171,7 @@ public final class HotSwapClient {
     }
 
     /** What a waiting jar brings. {@code mod} is null when it is not a mod. {@code reasons} is empty when it can be loaded now. */
-    public record Preview(InstalledMod mod, List<Reason> reasons) {}
+    public record Preview(InstalledMod mod, List<Reason> reasons, boolean closesWorld) {}
 
     /** Null until the jar is read, in the background. */
     public Preview preview(Path jar) {
@@ -179,10 +182,10 @@ public final class HotSwapClient {
                     if (busy) return;
                     ModManager.Review review = manager.review(List.of(jar), List.of());
                     List<Reason> reasons = Stream.concat(review.restart().stream(), review.problems().stream()).distinct().toList();
-                    previews.put(jar, new Preview(review.mods().isEmpty() ? null : review.mods().getFirst(), reasons));
+                    previews.put(jar, new Preview(review.mods().isEmpty() ? null : review.mods().getFirst(), reasons, review.closesWorld()));
                 } catch (Throwable t) {
                     LOGGER.error("Could not read {}", jar, t);
-                    previews.put(jar, new Preview(null, List.of(Reason.of("unreadable", jar.getFileName().toString()))));
+                    previews.put(jar, new Preview(null, List.of(Reason.of("unreadable", jar.getFileName().toString())), false));
                 } finally {
                     checking.remove(jar);
                 }

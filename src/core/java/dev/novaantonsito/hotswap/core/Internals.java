@@ -25,6 +25,9 @@ public final class Internals {
 
     private Internals() {}
 
+    /** Full access to every class. */
+    public static MethodHandles.Lookup anywhere() { return LOOKUP; }
+
     /** Full access to {@code owner}, as its own code has. */
     public static MethodHandles.Lookup lookupIn(Class<?> owner) { return LOOKUP.in(owner); }
 

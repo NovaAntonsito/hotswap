@@ -82,6 +82,10 @@ final class Driver {
                 case "refusals" -> refusals();
                 case "soak-sample" -> soak("sample");
                 case "soak-novaqol" -> soak("novaqol");
+                case "mixins" -> mixins();
+                case "mixins-startup" -> startupMixins();
+                case "mixins-shots" -> mixinShots();
+                case "mixins-real" -> realMixins();
                 case "remote" -> remote();
                 case "download" -> download();
                 case "shots" -> shots();
@@ -488,6 +492,225 @@ final class Driver {
             return alive;
         });
         expect("one copy on disk", List.of(id + ".jar"), Driver::copiesOnDisk);
+    }
+
+    // --- the experimental mode ---
+
+    /** What a game without the mod answers, or the numbers its mixins change. A cow has the same parent as the pig and must not notice. */
+    private String game() throws Exception {
+        return onClient(() -> "speed " + new net.minecraft.world.entity.player.Abilities().getWalkingSpeed() + (mc.player == null ? "" : " x " + (mc.player.getBlockX() - mc.player.blockPosition().getX())
+                + " pig " + new net.minecraft.world.entity.animal.Pig(net.minecraft.world.entity.EntityType.PIG, mc.level).displayFireAnimation()
+                + " cow " + new net.minecraft.world.entity.animal.Cow(net.minecraft.world.entity.EntityType.COW, mc.level).displayFireAnimation()));
+    }
+
+    /** The same from inside the mod: its fields, interfaces, accessors, service, reload listener and a message to the server and back. */
+    private String mixed() throws Throwable {
+        ClassLoader loader = Loader.classLoaderOf("mixed");
+        onClient(() -> loader.loadClass("mixed.Mixed").getMethod("send").invoke(null));
+        Thread.sleep(1000);
+        return onClient(() -> (String) loader.loadClass("mixed.Report").getMethod("read").invoke(null));
+    }
+
+    private static String mixedGame(int version) { return "speed " + version + "0.1 x " + version + "000 pig true cow false"; }
+
+    private static String mixedReport(int version) {
+        return "mark-service" + version + " ticks anonymous backpack" + version + ":true 4.5:0.42 hello>server" + version + ">client" + version + " true";
+    }
+
+    private static long backups() throws Exception {
+        if (!Files.isDirectory(Path.of("backups"))) return 0;
+        try (Stream<Path> zips = Files.list(Path.of("backups"))) { return zips.count(); }
+    }
+
+    /** A mod with mixins, a service, messages and a reload listener enters, changes, fails, leaves and comes back. */
+    private void mixins() throws Throwable {
+        String clean = "speed 0.1 x 0 pig false cow false";
+        expect("the mode is on", true, dev.novaantonsito.hotswap.core.Experiment::isOn);
+        int before = listeners();
+        Path jar = put("mixed1", "mixed.jar");
+        expect("enters from the menu", "DONE", () -> after(hotswap().load(jar, false).get()));
+        expect("its mixins work in the menu", "speed 10.1", this::game);
+        enterWorld();
+        expect("and in a world", mixedGame(1), this::game);
+        expect("seen from the mod", mixedReport(1), this::mixed);
+
+        Path shares = put("shares", "shares.jar");
+        expect("another mod for the same class has to wait", "ROLLED_BACK shares_class", () -> after(manager().load(shares)));
+        enterWorld();
+        expect("and the first one is untouched", mixedGame(1), this::game);
+
+        put("mixed2", "mixed.jar");
+        expect("version 2, asked for with a world open", "DONE", () -> after(hotswap().reload(entry("mixed"), true).get()));
+        expect("the world was closed and copied first", "true 1", () -> (mc.level == null && server() == null) + " " + backups());
+        enterWorld();
+        expect("version 2 in a world", mixedGame(2), this::game);
+        expect("seen from the mod", mixedReport(2), this::mixed);
+
+        put("mixed3", "mixed.jar");
+        expect("version 3 fails halfway and is undone", "ROLLED_BACK failed", () -> after(manager().reload("mixed")));
+        enterWorld();
+        expect("version 2 is back", mixedGame(2), this::game);
+        expect("whole", mixedReport(2), this::mixed);
+
+        expect("turn off", "DONE", () -> after(manager().turnOff("mixed")));
+        expect("the menu is as it was", "speed 0.1", this::game);
+        expect("same number of listeners", before, Driver::listeners);
+        enterWorld();
+        expect("the world is as it was", clean, this::game);
+        put("mixed1", "mixed.jar");
+        expect("turn on with a world open", "DONE", () -> after(manager().turnOn("mixed")));
+
+        List<WeakReference<ClassLoader>> loaders = new ArrayList<>();
+        List<String> wrong = new ArrayList<>();
+        long start = System.currentTimeMillis();
+        for (int i = 0; i < 20; i++) {
+            int version = i % 2 == 0 ? 2 : 1;
+            put("mixed" + version, "mixed.jar");
+            String result = after(manager().reload("mixed"));
+            if (!result.equals("DONE")) wrong.add(i + ": " + result);
+            if (!game().equals("speed " + version + "0.1")) wrong.add(i + ": " + game());
+            loaders.add(new WeakReference<>(Loader.classLoaderOf("mixed")));
+        }
+        results.add("info mixed: 20 reloads in " + (System.currentTimeMillis() - start) / 1000 + " s");
+        expect("20 reloads", List.of(), () -> wrong);
+        enterWorld();
+        expect("still whole", mixedGame(1) + " " + mixedReport(1), () -> game() + " " + mixed());
+        expect("a mod without mixins changes as always, in the world", "DONE true", () -> after(manager().reload("sample")) + " " + (mc.level != null));
+        expect("its mixins are still there", mixedGame(1), this::game);
+        leaveWorld();
+        expect("only the running version stays in memory", 1L, () -> {
+            for (int i = 0; i < 30 && loaders.stream().filter(l -> l.get() != null).count() > 1; i++) {
+                System.gc();
+                Thread.sleep(200);
+            }
+            String dump = System.getProperty("hotswaptest.dump");
+            long alive = loaders.stream().filter(l -> l.get() != null).count();
+            if (alive > 1 && dump != null) {
+                java.lang.management.ManagementFactory.getPlatformMXBean(com.sun.management.HotSpotDiagnosticMXBean.class).dumpHeap(Path.of(dump, "mixed.hprof").toString(), true);
+            }
+            return alive;
+        });
+        expect("off", "DONE", () -> after(manager().turnOff("mixed")));
+        expect("now the other one can", "DONE 1.0", () -> after(manager().load(shares)) + " " + new net.minecraft.world.entity.player.Abilities().getFlyingSpeed());
+        expect("and leaves", "DONE 0.05", () -> after(manager().turnOff("shares")) + " " + new net.minecraft.world.entity.player.Abilities().getFlyingSpeed());
+        expect("sample off", "DONE", () -> after(manager().turnOff("sample")));
+        expect("no copy left on disk", List.of("hotswap-agent.jar"), Driver::copiesOnDisk);
+
+        expect("content is still refused", "REFUSED content", () -> after(manager().load(put("content", "content.jar"))));
+        expect("enums too", "REFUSED enum_extension", () -> after(manager().load(zip("enums.jar", "enums", "enumExtensions=\"x.json\"\n", Map.of()))));
+    }
+
+    /** The game started with the mod, so its mixins went in the usual way and stay. */
+    private void startupMixins() throws Throwable {
+        expect("nothing can be told apart anymore", "REFUSED mixins_at_startup,network,services,startup_event", () -> after(manager().turnOff("mixed")));
+        put("mixed2", "mixed.jar");
+        expect("nor updated", "REFUSED mixins_at_startup,network,services,startup_event", () -> after(manager().reload("mixed")));
+        enterWorld();
+        expect("it works as always", mixedGame(1), this::game);
+        put("mixed3", "mixed.jar");
+        expect("asked for with a world open", "REFUSED mixins_at_startup,network,services,startup_event", () -> after(manager().reload("mixed")));
+        expect("which stays open", true, () -> mc.level != null);
+        expect("another mod for the same class", "DONE 1.0", () -> after(manager().load(put("shares", "shares.jar"))) + " " + new net.minecraft.world.entity.player.Abilities().getFlyingSpeed());
+        enterWorld();
+        expect("does not break the first one", mixedGame(1), this::game);
+        expect("off", "DONE 0.05", () -> after(manager().turnOff("shares")) + " " + new net.minecraft.world.entity.player.Abilities().getFlyingSpeed());
+        enterWorld();
+        expect("the first one is still whole", mixedGame(1), this::game);
+    }
+
+    /** The screens of the experimental mode. */
+    private void mixinShots() throws Throwable {
+        open(new ModsScreen(hotswap(), null));
+        shot("m1-list");
+        click("Experimental");
+        shot("m2-experiment-on");
+        click("Desactivar");
+        shot("m3-experiment-off-next");
+        click("Activar");
+        click("Volver a la lista");
+        enterWorld();
+        put("mixed1", "mixed.jar");
+        until("pending", 15, () -> !hotswap().pending().isEmpty());
+        open(new ModsScreen(hotswap(), null));
+        click("Sin cargar 1");
+        until("the jar is read", 20, () -> buttons("Hacer copia y cargar") == 1);
+        shot("m4-new");
+        click("Hacer copia y cargar");
+        settle();
+        shot("m5-loaded");
+        expect("loaded, with the world closed and copied", "1 true 1", () -> entry("mixed").version() + " " + (mc.level == null) + " " + backups());
+        click("Mods");
+        type("mixed");
+        until("checked", 20, () -> buttons("Apagar") == 1);
+        click("Apagar");
+        shot("m6-menu-backup");
+        click("Cancelar");
+        enterWorld();
+        open(new ModsScreen(hotswap(), null));
+        type("mixed");
+        until("checked again", 20, () -> buttons("Apagar") == 1);
+        click("Apagar");
+        shot("m7-world-backup");
+        click("Seguir sin copia");
+        settle();
+        shot("m8-off");
+        expect("the buttons turned it off", ModState.OFF, () -> entry("mixed").state());
+        click("Registro");
+        shot("m9-log");
+        onClient(() -> { mc.getWindow().setWindowed(854, 480); return null; });
+        Thread.sleep(1500);
+        click("Mods");
+        click("Experimental");
+        shot("m10-small");
+    }
+
+    /**
+     * Real mods, one group of jars after another: enter from the menu, open a world, play a moment, leave.
+     * What was done is written at once, so that a game that dies tells which mod it was and the next one goes on from there.
+     */
+    private void realMixins() throws Throwable {
+        Path done = Path.of(System.getProperty("hotswaptest.done"));
+        for (String group : System.getProperty("hotswaptest.names", "").split(",")) {
+            if (Files.exists(done) && Files.readAllLines(done).stream().anyMatch(line -> line.startsWith(group + " | "))) continue;
+            String text = group + " | ";
+            Files.writeString(done, text + "DIED\n", java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+            int before = listeners();
+            List<String> ids = Loader.modIds();
+            List<Path> jars = new ArrayList<>();
+            for (String name : group.split("\\+")) jars.add(JARS.resolve(name + ".jar"));
+            String result;
+            try {
+                Outcome outcome = manager().loadAll(jars);
+                result = after(outcome) + " " + outcome.reasons().stream().map(r -> String.join(" ", r.args())).toList();
+                if (outcome.done()) {
+                    enterWorld();
+                    inventory("real");
+                    Thread.sleep(3000);
+                    List<String> added = new ArrayList<>(Loader.modIds());
+                    added.removeAll(ids);
+                    for (int i = 0; i < 5 && !added.isEmpty(); i++) {
+                        for (String id : List.copyOf(added)) {
+                            Outcome off = manager().turnOff(id);
+                            if (off.kind() == Outcome.Kind.REFUSED && i < 4) continue;
+                            if (!off.done()) result += " | off " + id + ": " + after(off) + " " + off.reasons();
+                            after(off);
+                            added.remove(id);
+                            added.retainAll(Loader.modIds());
+                        }
+                    }
+                    if (mc.level != null) leaveWorld();
+                    if (listeners() != before) result += " | listeners " + (listeners() - before);
+                }
+            } catch (Throwable t) {
+                LOGGER.error("{}", group, t);
+                result = "ERROR " + t;
+            }
+            List<String> lines = new ArrayList<>(Files.readAllLines(done));
+            lines.set(lines.size() - 1, text + result.replace('\n', ' '));
+            Files.write(done, lines);
+            if (manager().isBroken() || result.contains(" off ") || result.startsWith("ERROR")) return;
+        }
+        Files.writeString(Path.of(done + ".end"), "");
     }
 
     /** Connected to a dedicated server, which has HotSwap installed too. */

@@ -1,5 +1,6 @@
 package dev.novaantonsito.hotswap.game;
 
+import dev.novaantonsito.hotswap.core.Experiment;
 import dev.novaantonsito.hotswap.core.download.Downloads;
 import java.util.List;
 import java.util.Locale;
@@ -23,11 +24,22 @@ final class DownloadConfirmScreen extends HotSwapScreen {
         this.install = install;
     }
 
+    /** In the experimental mode the world may have to close, and nobody knows until the jar is here. */
+    private boolean mayCloseWorld() { return Experiment.isOn() && minecraft.hasSingleplayerServer(); }
+
+    private Component text() {
+        String size = String.format(Locale.ROOT, "%.1f", Math.max(0.1, plan.size() / 1e6));
+        Component text = Component.translatable("hotswap.download.confirm.text", size);
+        return mayCloseWorld() ? text.copy().append(" ").append(Component.translatable("hotswap.download.confirm.closes_world")) : text;
+    }
+
+    private int textHeight() { return Math.max(18, font.wordWrapHeight(text(), WIDTH - 20)); }
+
     private int lines() { return Math.min(plan.items().size(), MOST); }
 
     private int buttons() { return minecraft.hasSingleplayerServer() ? 3 : 2; }
 
-    private int boxHeight() { return 58 + lines() * 10 + buttons() * 22; }
+    private int boxHeight() { return 40 + textHeight() + lines() * 10 + buttons() * 22; }
 
     private int left() { return (width - WIDTH) / 2; }
 
@@ -35,7 +47,7 @@ final class DownloadConfirmScreen extends HotSwapScreen {
 
     @Override
     void build() {
-        int x = left() + 10, y = boxTop() + 54 + lines() * 10;
+        int x = left() + 10, y = boxTop() + 36 + textHeight() + lines() * 10;
         if (!minecraft.hasSingleplayerServer()) {
             choice(FlatButton.Kind.STRONG, "confirm.yes", x, y, () -> go(false));
         } else {
@@ -65,11 +77,10 @@ final class DownloadConfirmScreen extends HotSwapScreen {
         int x = left() + 10, y = boxTop();
         Look.box(graphics, left(), y, WIDTH, boxHeight(), Look.PANEL, Look.LINE);
         Look.text(graphics, font, Look.fit(font, Look.bold(title), WIDTH - 20), x, y + 10, Look.AMBER);
-        String size = String.format(Locale.ROOT, "%.1f", Math.max(0.1, plan.size() / 1e6));
-        graphics.drawWordWrap(font, Component.translatable("hotswap.download.confirm.text", size), x, y + 24, WIDTH - 20, Look.TEXT);
+        graphics.drawWordWrap(font, text(), x, y + 24, WIDTH - 20, Look.TEXT);
         List<Downloads.Item> items = plan.items().reversed(); // the one that was asked for first
         int count = items.size() <= MOST ? items.size() : MOST - 1;
-        y += 48;
+        y += 30 + textHeight();
         for (Downloads.Item item : items.subList(0, count)) {
             Component version = Component.literal(item.version().number());
             int versionWidth = Math.min(font.width(version), 110);

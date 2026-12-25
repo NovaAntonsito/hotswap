@@ -1,5 +1,6 @@
 package dev.novaantonsito.hotswap.game;
 
+import dev.novaantonsito.hotswap.core.Experiment;
 import dev.novaantonsito.hotswap.core.ModManager;
 import dev.novaantonsito.hotswap.core.ModState;
 import dev.novaantonsito.hotswap.core.Reason;
@@ -50,6 +51,14 @@ public final class ModsScreen extends HotSwapScreen {
         int librariesWidth = Math.max(font.width(Component.translatable("hotswap.button.hide_libraries")), font.width(Component.translatable("hotswap.button.show_libraries"))) + 14;
         libraries = button(FlatButton.Kind.PLAIN, "hide_libraries", width - LEFT - folderWidth - GAP - librariesWidth, top(), librariesWidth, BAR,
                 () -> view.libraries = !view.libraries);
+        int free = folderWidth + GAP;
+        if (Experiment.state() != Experiment.State.UNSUPPORTED) {
+            int wide = font.width(Component.translatable("hotswap.button.experiment")) + 14;
+            button(Experiment.isOn() ? FlatButton.Kind.OUTLINE : FlatButton.Kind.PLAIN, "experiment", width - LEFT - free - wide, top(), wide, BAR,
+                    () -> minecraft.setScreen(new ExperimentScreen(hotswap, view, this)));
+            free += wide + GAP;
+        }
+        libraries.setX(width - LEFT - free - librariesWidth);
         libraries.visible = libraries.getX() > x; // a narrow window has no room for it
 
         perRow = Math.max(1, (contentWidth() - 8 + GAP) / (CARD_WIDTH + GAP));
@@ -181,9 +190,9 @@ public final class ModsScreen extends HotSwapScreen {
 
         Card(ModManager.Entry mod) {
             this.mod = mod;
-            off = button(FlatButton.Kind.OUTLINE, "off", () -> confirm(up -> hotswap.turnOff(mod, up)));
-            reload = button(FlatButton.Kind.STRONG, "reload", () -> confirm(up -> hotswap.reload(mod, up)));
-            on = button(FlatButton.Kind.STRONG, "on", () -> confirm(up -> hotswap.turnOn(mod, up)));
+            off = button(FlatButton.Kind.OUTLINE, "off", () -> confirm(mod.id(), up -> hotswap.turnOff(mod, up)));
+            reload = button(FlatButton.Kind.STRONG, "reload", () -> confirm(mod.id(), up -> hotswap.reload(mod, up)));
+            on = button(FlatButton.Kind.STRONG, "on", () -> confirm(mod.id(), up -> hotswap.turnOn(mod, up)));
             why = button(FlatButton.Kind.PLAIN, "why", this::open);
             buttons = List.of(off, reload, on, why);
             update();

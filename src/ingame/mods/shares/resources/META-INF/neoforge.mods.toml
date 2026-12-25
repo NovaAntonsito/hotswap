@@ -1,0 +1,9 @@
+modLoader = "javafml"
+loaderVersion = "[4,)"
+license = "MIT"
+[[mods]]
+modId = "shares"
+version = "1"
+displayName = "Shares"
+[[mixins]]
+config = "shares.mixins.json"

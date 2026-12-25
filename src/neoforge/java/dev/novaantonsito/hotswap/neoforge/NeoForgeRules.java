@@ -45,6 +45,24 @@ final class NeoForgeRules implements JarRules {
             "net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent",
             "net.neoforged.neoforge.network.event.RegisterConfigurationTasksEvent");
 
+    /** Events that the experimental mode sends to a mod, or that the game sends again each time a player joins or resources reload. */
+    private static final Set<String> SENT_TO_GRAFTS = Set.of(
+            "net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent",
+            "net.neoforged.neoforge.network.event.RegisterConfigurationTasksEvent",
+            "net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent",
+            "net.neoforged.neoforge.client.event.RegisterShadersEvent",
+            "net.neoforged.neoforge.client.event.TextureAtlasStitchedEvent",
+            "net.neoforged.neoforge.client.event.EntityRenderersEvent$AddLayers",
+            "net.neoforged.neoforge.client.event.EntityRenderersEvent$CreateSkullModels",
+            "net.neoforged.neoforge.client.event.ModelEvent$RegisterAdditional",
+            "net.neoforged.neoforge.client.event.ModelEvent$ModifyBakingResult",
+            "net.neoforged.neoforge.client.event.ModelEvent$BakingCompleted",
+            "net.neoforged.neoforge.client.event.sound.SoundEngineLoadEvent");
+    /** Reasons the experimental mode takes away. */
+    private static final Set<Reason> LIFTED = Stream.concat(
+            Stream.of("mixins", "nested_jars", "services", "access_transformer", "network").map(Reason::of),
+            SENT_TO_GRAFTS.stream().map(NeoForgeRules::startupEvent)).collect(Collectors.toUnmodifiableSet());
+
     private final Set<String> worldDataFolders = DataPackRegistriesHooks.getDataPackRegistriesWithDimensions()
             .map(data -> Registries.elementsDirPath(data.key())).collect(Collectors.toUnmodifiableSet());
 
@@ -103,6 +121,17 @@ final class NeoForgeRules implements JarRules {
         if (NETWORK.contains(event.getName())) return Reason.of("network");
         // An abstract one is only the parent of the event the mod really uses.
         if (!IModBusEvent.class.isAssignableFrom(event) || Modifier.isAbstract(event.getModifiers()) || SENT.contains(event.getName())) return null;
-        return Reason.of("startup_event", event.getName().substring(event.getPackageName().length() + 1).replace('$', '.'));
+        return startupEvent(event.getName());
     }
+
+    private static Reason startupEvent(String event) { return Reason.of("startup_event", event.substring(event.lastIndexOf('.') + 1).replace('$', '.')); }
+
+    /** The same for a mod in the experimental mode. */
+    static Reason reasonForGraft(Class<?> event) {
+        Reason reason = reasonFor(event);
+        return reason == null || LIFTED.contains(reason) ? null : reason;
+    }
+
+    /** What the experimental mode cannot deal with either. */
+    static List<Reason> withoutLifted(List<Reason> reasons) { return reasons.stream().filter(reason -> !LIFTED.contains(reason)).toList(); }
 }

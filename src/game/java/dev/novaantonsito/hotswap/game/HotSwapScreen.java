@@ -129,10 +129,15 @@ abstract class HotSwapScreen extends Screen {
         return addRenderableWidget(new FlatButton(font, kind, Component.translatable("hotswap.button." + key), x, y, width, height, press));
     }
 
-    /** Asks about a copy of the world first, when one is open. */
-    void confirm(Consumer<Boolean> change) {
-        if (minecraft.level == null) change.accept(false);
-        else minecraft.setScreen(new BackupScreen(hotswap, view, this, change));
+    /**
+     * Asks about a copy of the world first, when one is open. A mod that closes the world can also stop the
+     * game later, so for those the world played last counts too.
+     */
+    void confirm(String id, Consumer<Boolean> change) {
+        boolean closesWorld = hotswap.closesWorld(id);
+        String last = minecraft.level == null && closesWorld ? WorldBackup.last() : null;
+        if (minecraft.level == null && last == null) change.accept(false);
+        else minecraft.setScreen(new BackupScreen(hotswap, view, this, closesWorld, last, change));
     }
 
     boolean canChange() { return !hotswap.isBusy() && hotswap.unavailable() == null; }

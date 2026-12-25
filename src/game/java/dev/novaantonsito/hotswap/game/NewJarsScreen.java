@@ -21,11 +21,14 @@ final class NewJarsScreen extends HotSwapScreen {
     private HotSwapClient.Preview preview;
     private FlatButton previous, next, copy, load, later, restart;
     private int side;
+    /** The world played last, to copy it before a mod that could stop the game. */
+    private String last;
 
     NewJarsScreen(HotSwapClient hotswap, View view) { super(Component.translatable("hotswap.title"), hotswap, view, Tab.NEW); }
 
     @Override
     void build() {
+        last = WorldBackup.last();
         side = Math.min(210, contentWidth() / 3);
         int x = width - LEFT - side + 9, y = top() + 60, wide = side - 18;
         copy = button(FlatButton.Kind.STRONG, "backup_load", x, y, wide, 20, () -> hotswap.load(jar, true));
@@ -57,14 +60,18 @@ final class NewJarsScreen extends HotSwapScreen {
         preview = jar == null ? null : hotswap.preview(jar);
         boolean readable = preview != null && preview.mod() != null;
         boolean live = readable && preview.reasons().isEmpty();
-        boolean world = minecraft.level != null;
+        boolean closes = live && preview.closesWorld();
+        boolean world = minecraft.level != null || (closes && last != null);
         previous.visible = next.visible = jars.size() > 1;
         copy.visible = live && world;
-        load.setY(copy.getY() + (world ? 24 : 0));
+        restart.visible = readable && !live;
         load.visible = live;
+        int text = jar == null ? 0 : font.wordWrapHeight(Component.translatable("hotswap.new." + question() + ".text"), side - 18);
+        copy.setY(top() + Math.max(60, 29 + text));
+        restart.setY(copy.getY());
+        load.setY(copy.getY() + (world ? 24 : 0));
         load.kind = world ? FlatButton.Kind.OUTLINE : FlatButton.Kind.STRONG;
         load.setMessage(Component.translatable(world ? "hotswap.button.load_only" : "hotswap.button.load"));
-        restart.visible = readable && !live;
         later.visible = jar != null;
         later.setY(load.visible ? load.getY() + 24 : restart.visible ? restart.getY() + 24 : copy.getY());
         copy.active = load.active = restart.active = canChange();
@@ -87,9 +94,15 @@ final class NewJarsScreen extends HotSwapScreen {
         int right = LEFT + left + GAP;
         Look.box(graphics, right, top(), side, tall, Look.PANEL, Look.LINE);
         if (jar == null) return;
-        String key = restart.visible ? "restart" : preview != null && preview.mod() == null ? "unreadable" : minecraft.level != null ? "world" : "no_world";
-        Look.text(graphics, font, Look.bold(Component.translatable("hotswap.new." + key)), right + 9, top() + 9, Look.AMBER);
-        graphics.drawWordWrap(font, Component.translatable("hotswap.new." + key + ".text"), right + 9, top() + 23, side - 18, Look.TEXT);
+        String key = "hotswap.new." + question();
+        Look.text(graphics, font, Look.bold(Component.translatable(key)), right + 9, top() + 9, Look.AMBER);
+        graphics.drawWordWrap(font, Component.translatable(key + ".text"), right + 9, top() + 23, side - 18, Look.TEXT);
+    }
+
+    /** What the panel of the right asks. */
+    private String question() {
+        boolean closes = load.visible && preview.closesWorld();
+        return closes ? minecraft.level != null ? "closes_world" : "mixins" : restart.visible ? "restart" : preview != null && preview.mod() == null ? "unreadable" : minecraft.level != null ? "world" : "no_world";
     }
 
     private void jar(GuiGraphics graphics, int x, int y, int room) {

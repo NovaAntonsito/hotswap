@@ -297,7 +297,7 @@ public class Downloads {
         }
         ModManager.Review review = manager.review(files, present);
         problems.addAll(review.problems());
-        return new ModManager.Review(review.mods(), problems.stream().distinct().toList(), review.restart());
+        return new ModManager.Review(review.mods(), problems.stream().distinct().toList(), review.restart(), review.closesWorld());
     }
 
     private Path target(Modrinth.Version version) { return mods.resolve(version.fileName()); }

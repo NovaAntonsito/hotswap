@@ -8,6 +8,10 @@ version = "${version}"
 displayName = "HotSwap MOD"
 description = "Prende, apaga, agrega y actualiza mods sin cerrar el juego, en mundos de un jugador."
 
+# Has no mixins: only its plugin is used, to start the experimental mode before the game loads.
+[[mixins]]
+config = "hotswap.mixins.json"
+
 [[dependencies.hotswap]]
 modId = "neoforge"
 type = "required"

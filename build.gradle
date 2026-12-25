@@ -1,7 +1,7 @@
 plugins { id 'java'; id 'net.neoforged.moddev' version '2.0.151' }
 
 group = 'dev.novaantonsito'
-version = '0.3.1'
+version = '0.4.0'
 base.archivesName = 'hotswap-neoforge-1.21.1'
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
@@ -10,6 +10,7 @@ repositories { mavenCentral() }
 // core: plain Java, no game and no loader. game: Minecraft only. main: NeoForge.
 // Forge is a build of its own in the forge folder, over the same core and game: src/forge.
 sourceSets {
+    agent // runs in a process of its own and in the system class loader, so it knows nothing of the rest
     core
     game
     main { java.srcDirs = ['src/neoforge/java']; resources.srcDirs = ['src/neoforge/resources'] }
@@ -39,7 +40,13 @@ processResources {
     inputs.property 'version', version
     filesMatching('META-INF/neoforge.mods.toml') { expand version: project.version }
 }
-jar { from sourceSets.core.output, sourceSets.game.output }
+def agentJar = tasks.register('agentJar', Jar) {
+    archiveFileName = 'hotswap-agent.jar'
+    destinationDirectory = layout.buildDirectory.dir('agent')
+    from sourceSets.agent.output
+    manifest { attributes('Agent-Class': 'dev.novaantonsito.hotswap.agent.Agent', 'Can-Redefine-Classes': 'true', 'Can-Retransform-Classes': 'true') }
+}
+jar { from sourceSets.core.output, sourceSets.game.output, agentJar }
 test { useJUnitPlatform() }
 
 // Tests inside the real game: a driver mod and small sample mods, each in its own jar. See src/ingame/run.sh.
@@ -58,6 +65,24 @@ file('src/ingame/mods').eachDir { dir ->
     dependencies.add("${dir.name}Implementation", sourceSets.ingame.output)
     ingameJars << tasks.register("ingame${dir.name.capitalize()}Jar", Jar) {
         archiveFileName = "${dir.name}.jar"
+        destinationDirectory = layout.buildDirectory.dir('ingame')
+        from set.output
+    }
+}
+// The same mod with mixins in three versions.
+(1..3).each { number ->
+    def name = "mixed$number"
+    def files = tasks.register("${name}Files", Copy) {
+        from('src/ingame/mods-mixins/mixed') { filter { it.replace('@VERSION@', "$number") } }
+        into layout.buildDirectory.dir("ingame-code/$name")
+    }
+    def set = sourceSets.create(name) {
+        java.srcDirs = [files.map { new File(it.destinationDir, 'java') }]
+        resources.srcDirs = [files.map { new File(it.destinationDir, 'resources') }]
+    }
+    neoForge.addModdingDependenciesTo(set)
+    ingameJars << tasks.register("ingame${name.capitalize()}Jar", Jar) {
+        archiveFileName = "${name}.jar"
         destinationDirectory = layout.buildDirectory.dir('ingame')
         from set.output
     }

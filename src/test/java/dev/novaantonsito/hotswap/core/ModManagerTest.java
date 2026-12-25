@@ -88,7 +88,7 @@ class ModManagerTest {
     }
 
     @ParameterizedTest
-    @EnumSource(names = "UNDO", mode = EnumSource.Mode.EXCLUDE)
+    @EnumSource(names = {"UNDO", "CLOSE_WORLD"}, mode = EnumSource.Mode.EXCLUDE)
     void anyFailureGoesBack(FakePlatform.Fail fail) throws IOException {
         jar("a.jar", "a 2");
         game.failures.add(fail);
@@ -178,5 +178,63 @@ class ModManagerTest {
         game.unavailable = Reason.of("multiplayer");
         refused(manager.turnOff("a"), "multiplayer");
         refused(manager.load(a), "multiplayer");
+    }
+
+    private Path special(String description) throws IOException {
+        game.lifted = Reason.of("content");
+        return Jars.write(dir.resolve("s.jar"), description, Map.of("mod/Main.class", Jars.calling("game/Block", "call")));
+    }
+
+    @Test
+    void theExperimentalModeClosesTheWorldOnlyForWhoNeedsIt() throws IOException {
+        game.worldOpen = true;
+        Path s = special("s 1");
+        assertTrue(manager.review(List.of(s), List.of()).closesWorld());
+        assertFalse(manager.review(List.of(jar("b.jar", "b 1")), List.of()).closesWorld());
+        assertTrue(game.worldOpen, "looking changes nothing");
+        check(Outcome.Kind.DONE, manager.load(s), "a 1", "s 1");
+        assertFalse(game.worldOpen);
+
+        game.worldOpen = true;
+        assertFalse(manager.closesWorld("a"));
+        check(Outcome.Kind.DONE, manager.reload("a"), "a 1", "s 1");
+        assertTrue(game.worldOpen);
+        assertTrue(manager.closesWorld("s"));
+        check(Outcome.Kind.DONE, manager.turnOff("s"), "a 1");
+        assertFalse(game.worldOpen);
+        assertTrue(manager.closesWorld("s"), "also to turn it on again");
+        game.worldOpen = true;
+        check(Outcome.Kind.DONE, manager.turnOn("s"), "a 1", "s 1");
+        assertFalse(game.worldOpen);
+    }
+
+    @Test
+    void aRefusedChangeLeavesTheWorldOpen() throws IOException {
+        game.worldOpen = true;
+        refused(manager.load(special("s 1 c:REQUIRED:*")), "missing_dependency");
+        assertTrue(game.worldOpen);
+    }
+
+    @Test
+    void aWorldThatDoesNotCloseStopsTheChange() throws IOException {
+        game.worldOpen = true;
+        game.failures.add(FakePlatform.Fail.CLOSE_WORLD);
+        refused(manager.load(special("s 1")), "failed");
+        check(Outcome.Kind.DONE, manager.load(dir.resolve("s.jar")), "a 1", "s 1");
+    }
+
+    @Test
+    void theExperimentIsOffUntilAskedForAndNeedsARestart() throws IOException {
+        Path settings = dir.resolve("config/hotswap.properties");
+        assertEquals(Experiment.State.UNSUPPORTED, Experiment.state());
+        Experiment.starting(settings);
+        assertFalse(Experiment.wanted());
+        Experiment.want(true);
+        assertTrue(Experiment.wanted());
+        assertFalse(Experiment.isOn(), "only the next start");
+        Experiment.want(false);
+        assertFalse(Experiment.wanted());
+        Files.writeString(settings, "experimental-mixins=\\uZZZZ");
+        assertFalse(Experiment.wanted(), "a broken file");
     }
 }

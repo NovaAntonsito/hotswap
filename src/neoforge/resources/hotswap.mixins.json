@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "dev.novaantonsito.hotswap.neoforge.mixin",
+  "plugin": "dev.novaantonsito.hotswap.neoforge.graft.OpenAccess",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": []
+}

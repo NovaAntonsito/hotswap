@@ -1,11 +1,14 @@
 package dev.novaantonsito.hotswap.neoforge;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.logging.LogUtils;
 import dev.novaantonsito.hotswap.core.Internals;
 import dev.novaantonsito.hotswap.core.Transaction;
 import dev.novaantonsito.hotswap.game.Keys;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -13,8 +16,12 @@ import java.util.Set;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Gui;
+import net.minecraft.network.ConnectionProtocol;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.packs.repository.Pack;
+import net.minecraft.server.packs.resources.PreparableReloadListener;
+import net.minecraft.server.packs.resources.ReloadableResourceManager;
 import net.minecraft.world.level.storage.LevelResource;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.ModList;
@@ -23,17 +30,23 @@ import net.neoforged.fml.config.ModConfig;
 import net.neoforged.fml.javafmlmod.FMLModContainer;
 import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.fml.loading.moddiscovery.ModFileInfo;
+import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.gui.GuiLayerManager;
 import net.neoforged.neoforge.client.settings.KeyModifier;
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import net.neoforged.neoforge.resource.ResourcePackLoader;
 import net.neoforged.neoforgespi.language.IModFileInfo;
 import net.neoforged.neoforgespi.language.IModInfo;
 import net.neoforged.neoforgespi.locating.IModFile;
+import org.slf4j.Logger;
 
 /** The places, other than the event bus, where a mod leaves something of its own. All on the render thread. */
 final class Registrations {
+    private static final Logger LOGGER = LogUtils.getLogger();
+
     private Registrations() {}
 
     static Module moduleOf(ModContainer container) {
@@ -159,6 +172,72 @@ final class Registrations {
         });
     }
 
+    // --- network messages and reload listeners, only in the experimental mode ---
+
+    private static Map<ConnectionProtocol, Map<ResourceLocation, Object>> messages() throws Throwable {
+        return Internals.get(NetworkRegistry.class, null, "PAYLOAD_REGISTRATIONS");
+    }
+
+    /** With no world open there is no connection, and the next one asks the registry what it may send. */
+    static void addMessages(ModContainer container, RunningGraft graft, Transaction tx) throws Throwable {
+        Map<ConnectionProtocol, Set<ResourceLocation>> before = new HashMap<>();
+        messages().forEach((protocol, known) -> before.put(protocol, Set.copyOf(known.keySet())));
+        tx.step(() -> {
+            Internals.set(NetworkRegistry.class, null, "setup", false);
+            try {
+                container.acceptEvent(new RegisterPayloadHandlersEvent());
+            } finally {
+                Internals.set(NetworkRegistry.class, null, "setup", true);
+            }
+            messages().forEach((protocol, now) -> now.forEach((id, message) -> {
+                if (!before.getOrDefault(protocol, Set.of()).contains(id)) graft.messages.computeIfAbsent(protocol, p -> new HashMap<>()).put(id, message);
+            }));
+        }, () -> messages().forEach((protocol, now) -> now.keySet().retainAll(before.getOrDefault(protocol, Set.of()))));
+    }
+
+    static void removeMessages(RunningGraft graft, Transaction tx) throws Throwable {
+        tx.step(() -> {
+            for (var own : graft.messages.entrySet()) messages().get(own.getKey()).keySet().removeAll(own.getValue().keySet());
+        }, () -> {
+            for (var own : graft.messages.entrySet()) messages().get(own.getKey()).putAll(own.getValue());
+        });
+    }
+
+    /** A new version registers the same names, so what counts is whose each one is. */
+    static boolean hasMessages(RunningGraft graft) throws Throwable {
+        for (var own : graft.messages.entrySet()) {
+            Map<ResourceLocation, Object> now = messages().get(own.getKey());
+            for (var message : own.getValue().entrySet()) if (now.get(message.getKey()) == message.getValue()) return true;
+        }
+        return false;
+    }
+
+    private static List<PreparableReloadListener> reloadListeners() throws Throwable {
+        return Internals.get(ReloadableResourceManager.class, Minecraft.getInstance().getResourceManager(), "listeners");
+    }
+
+    static void addReloadListeners(ModContainer container, RunningGraft graft, Transaction tx) throws Throwable {
+        List<PreparableReloadListener> before = List.copyOf(reloadListeners());
+        tx.step(() -> {
+            container.acceptEvent(new RegisterClientReloadListenersEvent((ReloadableResourceManager) Minecraft.getInstance().getResourceManager()));
+            List<PreparableReloadListener> now = reloadListeners();
+            graft.reloadListeners.addAll(now.subList(before.size(), now.size()));
+        }, () -> {
+            reloadListeners().clear();
+            reloadListeners().addAll(before);
+        });
+    }
+
+    static void removeReloadListeners(RunningGraft graft, Transaction tx) throws Throwable {
+        List<PreparableReloadListener> before = List.copyOf(reloadListeners());
+        tx.step(() -> reloadListeners().removeAll(graft.reloadListeners), () -> {
+            reloadListeners().clear();
+            reloadListeners().addAll(before);
+        });
+    }
+
+    static boolean hasReloadListeners(RunningGraft graft) throws Throwable { return !Collections.disjoint(reloadListeners(), graft.reloadListeners); }
+
     // --- configs ---
 
     private static final LevelResource SERVER_CONFIGS = new LevelResource("serverconfig");
@@ -177,7 +256,12 @@ final class Registrations {
     }
 
     private static void untrack(ModConfig config) throws Throwable {
-        Internals.call(ConfigTracker.class, null, "unloadConfig", config);
+        try {
+            Internals.call(ConfigTracker.class, null, "unloadConfig", config);
+        } catch (Throwable t) {
+            // The file is already closed when the mod is told, and a mod that leaves has no say in it.
+            LOGGER.warn("{} did not expect to lose its config", config.getModId(), t);
+        }
         Internals.<Map<ModConfig.Type, Set<ModConfig>>>get(ConfigTracker.class, ConfigTracker.INSTANCE, "configSets").get(config.getType()).remove(config);
         Internals.<Map<String, ModConfig>>get(ConfigTracker.class, ConfigTracker.INSTANCE, "fileMap").remove(config.getFileName(), config);
         Map<String, List<ModConfig>> byMod = Internals.get(ConfigTracker.class, ConfigTracker.INSTANCE, "configsByMod");
@@ -197,9 +281,8 @@ final class Registrations {
         if (configs.isEmpty()) return;
         tx.step(() -> untrackConfigs(mod.id()), () -> {
             for (ModConfig config : configs) {
-                if (configsOf(mod.id()).contains(config)) continue;
-                Internals.call(ConfigTracker.class, ConfigTracker.INSTANCE, "trackConfig", config);
-                open(config);
+                if (!configsOf(mod.id()).contains(config)) Internals.call(ConfigTracker.class, ConfigTracker.INSTANCE, "trackConfig", config);
+                if (config.getLoadedConfig() == null) open(config);
             }
         });
     }

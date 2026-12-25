@@ -153,7 +153,7 @@ final class ForgePlatform implements Platform<LoadedMod, PreparedMod> {
     }
 
     @Override
-    public PreparedMod prepare(Path copy) throws Exception { return PreparedMod.read(copy); }
+    public PreparedMod prepare(Path copy, List<Reason> found) throws Exception { return PreparedMod.read(copy); }
 
     @Override
     public InstalledMod describe(PreparedMod prepared) { return describe(prepared.file.getModInfos().getFirst()); }

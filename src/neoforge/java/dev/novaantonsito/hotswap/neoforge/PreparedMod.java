@@ -5,6 +5,7 @@ import cpw.mods.cl.ModuleClassLoader;
 import cpw.mods.jarhandling.JarContents;
 import cpw.mods.jarhandling.LazyJarMetadata;
 import cpw.mods.jarhandling.SecureJar;
+import dev.novaantonsito.hotswap.neoforge.graft.Graft;
 import java.lang.module.Configuration;
 import java.lang.module.ModuleDescriptor;
 import java.lang.module.ModuleFinder;
@@ -22,11 +23,20 @@ final class PreparedMod {
     final ModFile file;
     final ModuleLayer layer;
     final Module module;
+    /** Null unless the experimental mode is needed. */
+    final Graft graft;
 
-    private PreparedMod(ModFile file, ModuleLayer layer, Module module) {
+    private PreparedMod(ModFile file, ModuleLayer layer, Module module, Graft graft) {
         this.file = file;
         this.layer = layer;
         this.module = module;
+        this.graft = graft;
+    }
+
+    static PreparedMod readWithMixins(Path jar) throws Exception {
+        Graft graft = Graft.read(jar);
+        ModFile file = graft.files().getFirst();
+        return new PreparedMod(file, graft.layer(), graft.layer().findModule(file.getModFileInfo().moduleName()).orElseThrow(), graft);
     }
 
     static PreparedMod read(Path jar) throws Exception {
@@ -50,7 +60,7 @@ final class PreparedMod {
             for (ModuleLayer layer : below) {
                 for (Module other : layer.modules()) if (!other.getName().equals(name)) controller.addReads(module, other);
             }
-            return new PreparedMod(file, controller.layer(), module);
+            return new PreparedMod(file, controller.layer(), module, null);
         } catch (Throwable t) {
             file.getSecureJar().close();
             throw t;

@@ -20,13 +20,28 @@ public interface Platform<R, P> {
     /** Why this mod cannot leave a running game, without looking inside its jar. Changes nothing. */
     List<Reason> blockersToRemove(R mod);
 
-    /** Reads the jar. Runs none of its code. */
-    P prepare(Path copy) throws Throwable;
+    /** Reads the jar. Runs none of its code. {@code found} is what {@link JarInspector} said about it. */
+    P prepare(Path copy, List<Reason> found) throws Throwable;
 
     InstalledMod describe(P prepared);
 
     /** Why this jar cannot start in a running game, from what {@link #prepare} read. */
     List<Reason> blockersToStart(P prepared);
+
+    /** What is left of the reasons {@link JarInspector} found, without the ones this platform can deal with for this jar. */
+    default List<Reason> stillStopping(P prepared, List<Reason> found) { return found; }
+
+    /** The same for a mod that runs and should leave. */
+    default List<Reason> stillStoppingRemoval(R mod, List<Reason> found) { return found; }
+
+    /** Whether no world may be open while this jar starts. */
+    default boolean closesWorldToStart(P prepared) { return false; }
+
+    /** Whether no world may be open while this mod leaves. */
+    default boolean closesWorldToRemove(R mod) { return false; }
+
+    /** Saves and closes the open world, if there is one, and waits for it. */
+    default void closeWorld() throws Throwable {}
 
     /** Closes a jar that will not be started. */
     void discard(P prepared);

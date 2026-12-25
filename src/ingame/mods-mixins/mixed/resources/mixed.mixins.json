@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "mixed.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": ["AbilitiesMixin", "EntityMixin", "InventoryMixin", "LivingAccess", "PigMixin"],
+  "injectors": {"defaultRequire": 1}
+}
