@@ -2,7 +2,7 @@
 
 ## ⚠ Advertencia
 
-> **El código de este mod fue generado con IA.**
+> **El código y la interfaz de este mod fueron generados con IA.**
 >
 > Estoy en contra de usar IA en el trabajo creativo de los mods, como el arte, las animaciones y las texturas. Para mí, la IA es una muy buena herramienta, pero **solo para código**.
 >
@@ -12,7 +12,7 @@
 
 ## ⚠ Disclaimer
 
-> **This mod's code was generated with AI.**
+> **This mod's code and interface were generated with AI.**
 >
 > I'm against using AI for the creative side of modding, such as art, animations, and textures. To me, AI is a very good tool, but **only for code**.
 >
@@ -74,6 +74,28 @@ Además:
 - La versión con la que arrancó el juego queda en memoria hasta reiniciar. Las cargadas por HotSwap se liberan.
 - Un mod que cambie el juego por un camino que HotSwap no conoce (por ejemplo, reflexión) puede dejar algo atrás.
 - Falta probarlo en Windows. Forge todavía no está.
+
+## Preguntas frecuentes
+
+| Pregunta | Respuesta |
+|---|---|
+| **¿De dónde surge este mod?** | Estoy aprendiendo a hacer mods de Minecraft y necesitaba una herramienta mejor para depurarlos. |
+| **¿La interfaz fue hecha con IA?** | Sí. |
+| **¿Por qué usaste IA?** | Porque este mod es solo código: no incluye modelos ni texturas. La interfaz también la hice con IA porque quería que se viera bien. |
+| **¿Con qué mods fue probado?** | Con un pack de 80 archivos de Modrinth, entre ellos Create, JEI, Sodium, Iris, Lithium, Jade, Waystones, Cobblemon, Farmer's Delight, Biomes O' Plenty, Supplementaries, Sophisticated Backpacks, JourneyMap, Simple Voice Chat y FancyMenu. El juego funciona con todos juntos, pero ninguno se puede cambiar sin reiniciar: HotSwap lo avisa y no los toca. Los cambios en caliente se probaron con mods de prueba y con una versión recortada de Nova QoL. Todo se probó en Linux; falta Windows. |
+| **¿Puede causar problemas con otros mods?** | Es posible. Si te pasa, [abre un issue](https://github.com/NovaAntonsito/hotswap/issues) con el archivo `logs/latest.log` y te diré si el error viene de HotSwap o del otro mod. |
+| **¿Puede romper mi mundo?** | HotSwap no deja apagar ni recargar mods con bloques, ítems o entidades. Además, con un mundo abierto te ofrece una copia antes de cada cambio: guarda el mundo, lo comprime en un `.zip` en la carpeta `backups` y comprueba que se pueda abrir. Si la copia falla, no cambia nada. Para volver atrás, cierra el mundo, saca su carpeta de `saves` y descomprime ahí la copia. Ningún método es infalible, así que conviene aceptarla siempre. |
+
+## FAQ
+
+| Question | Answer |
+|---|---|
+| **Where does this mod come from?** | I'm learning to make Minecraft mods and needed a better tool to debug them. |
+| **Was the interface made with AI?** | Yes. |
+| **Why did you use AI?** | Because this mod is only code: it has no models or textures. I also made the interface with AI because I wanted it to look good. |
+| **Which mods was it tested with?** | A pack of 80 files from Modrinth, including Create, JEI, Sodium, Iris, Lithium, Jade, Waystones, Cobblemon, Farmer's Delight, Biomes O' Plenty, Supplementaries, Sophisticated Backpacks, JourneyMap, Simple Voice Chat and FancyMenu. The game runs with all of them together, but none can be changed without a restart: HotSwap says so and leaves them alone. Live changes were tested with sample mods and a cut-down version of Nova QoL. Everything was tested on Linux; Windows is still pending. |
+| **Can it cause problems with other mods?** | It's possible. If it happens, [open an issue](https://github.com/NovaAntonsito/hotswap/issues) with your `logs/latest.log` file and I'll tell you whether the error comes from HotSwap or from the other mod. |
+| **Can it break my world?** | HotSwap won't turn off or reload mods with blocks, items or entities. With a world open, it also offers a copy before each change: it saves the world, compresses it into a `.zip` in the `backups` folder and checks that it can be opened. If the copy fails, nothing is changed. To go back, close the world, move its folder out of `saves` and unzip the copy there. No method is foolproof, so it's best to always accept it. |
 
 ## Código
 
