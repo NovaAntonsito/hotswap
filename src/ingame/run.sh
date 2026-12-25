@@ -1,5 +1,6 @@
 #!/bin/bash
 # Usage: run.sh <scenario> <java> [folder with novaqol.jar, novaqol1.jar and novaqol2.jar]
+# With PROD=<folder>, uses an installed NeoForge (its arguments in jvm.txt and game.txt) and not the development one.
 # Needs `gradle ingameJars` first. Plays in run-<scenario>, a folder of its own; touches no .minecraft.
 set -e
 cd "$(dirname "$0")/../.."; ROOT=$PWD; S=$1; J=$2; NOVA=$3
@@ -32,9 +33,17 @@ if [ $S = remote ]; then
   (cd "$V"; tail -f /dev/null --pid=$$ | timeout 300 "$J" -Xmx1500M @"$M/serverRunClasspath.txt" @"$M/serverRunVmArgs.txt" net.neoforged.devlaunch.Main @"$M/serverRunProgramArgs.txt" --nogui > log.txt 2>&1) &
   for i in $(seq 90); do grep -q 'Done (' "$V/log.txt" 2>/dev/null && break; sleep 1; done
 fi
+if [ -n "$PROD" ]; then
+  LAUNCH=(@"$PROD/jvm.txt")
+  PROGRAM=(cpw.mods.bootstraplauncher.BootstrapLauncher $(cat "$PROD/game.txt") --version neoforge --gameDir "$R" --username Dev --accessToken 0
+    --assetsDir "$(sed -n 's/^assets_root=//p' "$M/minecraft_assets.properties")" --assetIndex 17)
+else
+  LAUNCH=(@"$M/clientRunClasspath.txt" @"$M/clientRunVmArgs.txt")
+  PROGRAM=(net.neoforged.devlaunch.Main @"$M/clientRunProgramArgs.txt")
+fi
 cd "$R"
-timeout ${LIMIT:-560} xvfb-run -a -s '-screen 0 1280x720x24' "$J" -Xmx3G -XX:+UseG1GC @"$M/clientRunClasspath.txt" @"$M/clientRunVmArgs.txt" \
-  -Drelevotest.scenario=$S -Drelevotest.jars="$JARS" ${DUMP:+-Drelevotest.dump="$DUMP"} net.neoforged.devlaunch.Main @"$M/clientRunProgramArgs.txt" --width 1280 --height 720 > log.txt 2>&1 || true
+timeout ${LIMIT:-560} xvfb-run -a -s '-screen 0 1280x720x24' "$J" -Xmx3G -XX:+UseG1GC "${LAUNCH[@]}" \
+  -Drelevotest.scenario=$S -Drelevotest.jars="$JARS" ${DUMP:+-Drelevotest.dump="$DUMP"} "${PROGRAM[@]}" --width 1280 --height 720 > log.txt 2>&1 || true
 [ $S = title ] && { grep -q '^key_key.sample.go:key.keyboard.j' options.txt && echo 'ok   the key of a mod left off is saved' || echo 'FAIL the key of a mod left off is saved'; } >> results.txt
 [ $S = remote ] && { grep -qi 'relevo.*exception\|Failed to start' "$V/log.txt" || ! grep -q 'Done (' "$V/log.txt"; } && echo 'FAIL the server starts with Relevo installed' >> results.txt
 echo "== $S"; cat results.txt 2>/dev/null || { echo 'FAIL no results'; tail -30 log.txt; }

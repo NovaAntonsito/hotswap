@@ -32,6 +32,8 @@ public final class ModsScreen extends Screen {
     private final RelevoClient relevo;
     private final Screen parent;
     private List<Row> rows = List.of();
+    /** The selected mod or jar, also while the list is made again. */
+    private Object selectedKey;
     private ModList list;
     private Button on, off, reload, done;
 
@@ -43,7 +45,6 @@ public final class ModsScreen extends Screen {
 
     @Override
     protected void init() {
-        Object selected = list == null || list.getSelected() == null ? null : list.getSelected().row.key();
         int detailTop = height - 58 - DETAIL_LINES * font.lineHeight;
         list = addRenderableWidget(new ModList(minecraft, width, detailTop - 36, 32));
         int buttonWidth = Math.min(100, (width - 32) / 5);
@@ -55,7 +56,7 @@ public final class ModsScreen extends Screen {
         addRenderableWidget(button("folder", x += buttonWidth + 4, y, buttonWidth, b -> Util.getPlatform().openPath(relevo.folder())));
         done = addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> onClose()).bounds(x + buttonWidth + 4, y, buttonWidth, 20).build());
         rows = List.of();
-        refresh(selected);
+        refresh();
     }
 
     private static Button button(String key, int x, int y, int width, Button.OnPress press) {
@@ -82,16 +83,12 @@ public final class ModsScreen extends Screen {
     }
 
     @Override
-    public void tick() { refresh(selected() == null ? null : selected().key()); }
+    public void tick() { refresh(); }
 
-    private void refresh(Object selected) {
-        List<Row> now = new ArrayList<>();
-        for (Path jar : relevo.pending()) now.add(new Row(null, jar));
-        relevo.mods().stream().sorted(Comparator.comparing(ModManager.Entry::name, String.CASE_INSENSITIVE_ORDER)).forEach(mod -> now.add(new Row(mod, null)));
-        if (!now.equals(rows)) {
-            rows = now;
-            list.show(now, selected);
-        }
+    private void refresh() {
+        if (selected() != null) selectedKey = selected().key();
+        // Halfway through a change a mod may be nowhere for a moment.
+        if (rows.isEmpty() || !relevo.isBusy()) refreshRows();
         Row row = selected();
         boolean pendingJar = row != null && row.mod == null;
         on.setMessage(Component.translatable(pendingJar ? "relevo.button.load" : "relevo.button.on"));
@@ -101,9 +98,18 @@ public final class ModsScreen extends Screen {
         List<Reason> blockers = ready && isRunning(row) ? relevo.blockers(row.mod.id()) : null;
         boolean free = ready && blockers != null && blockers.isEmpty();
         on.active = ready && (pendingJar || row.mod.state() == ModState.OFF);
-        off.active = pendingJar || free;
+        off.active = (pendingJar && !relevo.isBusy()) || free;
         reload.active = free;
         done.active = !relevo.isBusy();
+    }
+
+    private void refreshRows() {
+        List<Row> now = new ArrayList<>();
+        for (Path jar : relevo.pending()) now.add(new Row(null, jar));
+        relevo.mods().stream().sorted(Comparator.comparing(ModManager.Entry::name, String.CASE_INSENSITIVE_ORDER)).forEach(mod -> now.add(new Row(mod, null)));
+        if (now.equals(rows)) return;
+        rows = now;
+        list.show(now, selectedKey);
     }
 
     private static boolean isRunning(Row row) { return row.mod != null && row.mod.state() != ModState.OFF; }
@@ -154,6 +160,7 @@ public final class ModsScreen extends Screen {
                 if (row.key().equals(selected)) setSelected(line);
             }
             setScrollAmount(scroll);
+            if (getSelected() != null) ensureVisible(getSelected());
         }
 
         @Override

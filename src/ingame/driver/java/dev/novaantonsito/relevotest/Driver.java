@@ -417,7 +417,7 @@ public final class Driver {
         expect("a half downloaded jar", "REFUSED failed", () -> after(manager().load(Files.write(MODS.resolve("half.jar"), Arrays.copyOf(Files.readAllBytes(JARS.resolve("sample1.jar")), 900)))));
 
         String novaqol = ModList.get().getModFileById("novaqol").versionString();
-        expect("whole NovaQoL is refused 20 times", "REFUSED content,network", () -> {
+        expect("whole NovaQoL is refused 20 times", "REFUSED content,network,startup_event", () -> {
             String result = null;
             for (int i = 0; i < 20; i++) {
                 String now = after(i % 2 == 0 ? manager().reload("novaqol") : manager().turnOff("novaqol"));

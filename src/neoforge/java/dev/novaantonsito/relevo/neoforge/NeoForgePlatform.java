@@ -126,7 +126,8 @@ final class NeoForgePlatform implements Platform<LoadedMod, PreparedMod> {
         if (hasContent(mod)) reasons.add(Reason.of("content"));
         try {
             for (Class<?> event : EventListeners.listenedOn(mod.container().getEventBus())) {
-                if (NeoForgeRules.needsStartup(event)) reasons.add(Reason.of("startup_event", event.getSimpleName()));
+                Reason reason = NeoForgeRules.reasonFor(event);
+                if (reason != null) reasons.add(reason);
             }
             if (Registrations.replacesLayersOfOthers(mod)) reasons.add(Reason.of("hud_layers"));
         } catch (Throwable t) {
@@ -234,7 +235,8 @@ final class NeoForgePlatform implements Platform<LoadedMod, PreparedMod> {
             });
             ModContainer container = made[0];
             for (Class<?> event : EventListeners.listenedOn(container.getEventBus())) {
-                if (NeoForgeRules.needsStartup(event)) throw new NeedsRestartException(Reason.of("startup_event", event.getSimpleName()));
+                Reason reason = NeoForgeRules.reasonFor(event);
+                if (reason != null) throw new NeedsRestartException(reason);
             }
             LoadedMod mod = new LoadedMod(prepared.file, container, prepared.module, true);
             // Same order as when the game starts.

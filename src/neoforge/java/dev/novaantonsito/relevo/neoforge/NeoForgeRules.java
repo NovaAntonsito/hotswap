@@ -2,6 +2,7 @@ package dev.novaantonsito.relevo.neoforge;
 
 import dev.novaantonsito.relevo.core.JarRules;
 import dev.novaantonsito.relevo.core.Reason;
+import java.lang.reflect.Modifier;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -93,17 +94,20 @@ final class NeoForgeRules implements JarRules {
     @Override
     public Reason forbiddenType(String className) {
         if (CONTENT.contains(className)) return Reason.of("content");
-        if (NETWORK.contains(className)) return Reason.of("network");
         if (!className.startsWith("net.neoforged.") || SENT.contains(className)) return null;
         try {
-            Class<?> type = Class.forName(className, false, NeoForgeRules.class.getClassLoader());
-            return needsStartup(type) ? Reason.of("startup_event", type.getSimpleName()) : null;
+            return reasonFor(Class.forName(className, false, NeoForgeRules.class.getClassLoader()));
         } catch (ClassNotFoundException | LinkageError e) {
             return null; // starting the mod will tell
         }
     }
 
-    static boolean needsStartup(Class<?> event) {
-        return IModBusEvent.class.isAssignableFrom(event) && event != IModBusEvent.class && !SENT.contains(event.getName());
+    /** Null when this is not an event, or a mod can listen to it without having been there at startup. */
+    static Reason reasonFor(Class<?> event) {
+        if (CONTENT.contains(event.getName())) return Reason.of("content");
+        if (NETWORK.contains(event.getName())) return Reason.of("network");
+        // An abstract one is only the parent of the event the mod really uses.
+        if (!IModBusEvent.class.isAssignableFrom(event) || Modifier.isAbstract(event.getModifiers()) || SENT.contains(event.getName())) return null;
+        return Reason.of("startup_event", event.getSimpleName());
     }
 }
