@@ -25,10 +25,12 @@ neoForge {
 
 dependencies {
     coreCompileOnly 'org.ow2.asm:asm:9.7'
+    coreCompileOnly 'com.google.code.gson:gson:2.10.1'
     gameImplementation sourceSets.core.output
     implementation sourceSets.core.output
     implementation sourceSets.game.output
     testImplementation 'org.ow2.asm:asm:9.7'
+    testImplementation 'com.google.code.gson:gson:2.10.1'
     testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }

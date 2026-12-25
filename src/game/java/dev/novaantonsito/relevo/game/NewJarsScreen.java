@@ -18,7 +18,7 @@ final class NewJarsScreen extends RelevoScreen {
     private static final int LABEL = 80;
 
     private Path jar;
-    private ModManager.Preview preview;
+    private RelevoClient.Preview preview;
     private FlatButton previous, next, copy, load, later, restart;
     private int side;
 

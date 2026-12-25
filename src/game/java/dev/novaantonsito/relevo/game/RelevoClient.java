@@ -1,10 +1,12 @@
 package dev.novaantonsito.relevo.game;
 
 import com.mojang.logging.LogUtils;
+import dev.novaantonsito.relevo.core.InstalledMod;
 import dev.novaantonsito.relevo.core.ModManager;
 import dev.novaantonsito.relevo.core.ModsFolder;
 import dev.novaantonsito.relevo.core.Outcome;
 import dev.novaantonsito.relevo.core.Reason;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -15,6 +17,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -22,6 +25,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.toasts.SystemToast;
@@ -49,8 +53,10 @@ public final class RelevoClient {
     private final ScheduledExecutorService watcher = Executors.newSingleThreadScheduledExecutor(task -> daemon(task, "Relevo folder watcher"));
     private final Set<Path> pending = new LinkedHashSet<>();
     private final Map<String, List<Reason>> blockers = new ConcurrentHashMap<>();
-    private final Map<Path, ModManager.Preview> previews = new ConcurrentHashMap<>();
+    private final Map<Path, Preview> previews = new ConcurrentHashMap<>();
     private final Set<Object> checking = ConcurrentHashMap.newKeySet();
+    private DownloadsClient downloads;
+    private volatile ModsFolder mods;
     private volatile boolean busy;
     private volatile Component message = Component.empty();
 
@@ -72,15 +78,15 @@ public final class RelevoClient {
     public void watchFolder() {
         watcher.execute(() -> {
             try {
-                ModsFolder mods = new ModsFolder(folder);
-                watcher.scheduleWithFixedDelay(() -> look(mods), 2, 2, TimeUnit.SECONDS);
+                mods = new ModsFolder(folder);
+                watcher.scheduleWithFixedDelay(() -> look(), 2, 2, TimeUnit.SECONDS);
             } catch (Exception e) {
                 LOGGER.error("Cannot watch {}", folder, e);
             }
         });
     }
 
-    private void look(ModsFolder mods) {
+    private void look() {
         try {
             for (Path jar : mods.poll()) {
                 previews.remove(jar);
@@ -96,6 +102,38 @@ public final class RelevoClient {
             LOGGER.warn("Cannot look at {}", folder, e);
         }
     }
+
+    /** A jar the player already agreed to, so nobody asks about it. */
+    public void arrived(Path jar) throws IOException {
+        if (mods != null) mods.accept(jar);
+        ignore(jar);
+    }
+
+    interface Work<T> { T run() throws Exception; }
+
+    /** Runs {@code work} while no other change can start, with a copy of the world first if {@code backUp}. */
+    <T> T exclusively(boolean backUp, Work<T> work) throws Exception {
+        try {
+            return changes.submit(() -> {
+                busy = true;
+                try {
+                    if (backUp) log.add("backup", backup.make().getFileName().toString());
+                    return work.run();
+                } finally {
+                    blockers.clear();
+                    previews.clear();
+                    busy = false;
+                }
+            }).get();
+        } catch (ExecutionException e) {
+            throw e.getCause() instanceof Exception cause ? cause : e;
+        }
+    }
+
+    /** Null when mods cannot be downloaded in this game. */
+    public DownloadsClient downloads() { return downloads; }
+
+    public void downloads(DownloadsClient downloads) { this.downloads = downloads; }
 
     public Path folder() { return folder; }
 
@@ -129,17 +167,22 @@ public final class RelevoClient {
         synchronized (pending) { pending.remove(jar); }
     }
 
+    /** What a waiting jar brings. {@code mod} is null when it is not a mod. {@code reasons} is empty when it can be loaded now. */
+    public record Preview(InstalledMod mod, List<Reason> reasons) {}
+
     /** Null until the jar is read, in the background. */
-    public ModManager.Preview preview(Path jar) {
-        ModManager.Preview known = previews.get(jar);
+    public Preview preview(Path jar) {
+        Preview known = previews.get(jar);
         if (known == null && !busy && checking.add(jar)) {
             changes.execute(() -> {
                 try {
                     if (busy) return;
-                    previews.put(jar, manager.preview(jar));
+                    ModManager.Review review = manager.review(List.of(jar), List.of());
+                    List<Reason> reasons = Stream.concat(review.restart().stream(), review.problems().stream()).distinct().toList();
+                    previews.put(jar, new Preview(review.mods().isEmpty() ? null : review.mods().getFirst(), reasons));
                 } catch (Throwable t) {
                     LOGGER.error("Could not read {}", jar, t);
-                    previews.put(jar, new ModManager.Preview(null, List.of(Reason.of("unreadable", jar.getFileName().toString()))));
+                    previews.put(jar, new Preview(null, List.of(Reason.of("unreadable", jar.getFileName().toString()))));
                 } finally {
                     checking.remove(jar);
                 }

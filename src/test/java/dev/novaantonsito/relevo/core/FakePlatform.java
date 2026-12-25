@@ -7,29 +7,31 @@ import java.util.List;
 import java.util.zip.ZipFile;
 
 /** A loader made of a list, which can be told to fail at any point. */
-final class FakePlatform implements Platform<FakePlatform.Mod, FakePlatform.Mod> {
-    static final class Mod {
+public final class FakePlatform implements Platform<FakePlatform.Mod, FakePlatform.Mod> {
+    public static final class Mod {
         final InstalledMod info;
         boolean closed;
         Mod(InstalledMod info) { this.info = info; }
         @Override public String toString() { return info.id() + " " + info.version(); }
     }
 
-    enum Fail { REMOVE, START, REFRESH, VERIFY_RUNNING, VERIFY_GONE, UNDO }
+    public enum Fail { REMOVE, START, REFRESH, VERIFY_RUNNING, VERIFY_GONE, UNDO }
 
-    final List<Mod> running = new ArrayList<>();
-    final List<Mod> released = new ArrayList<>();
-    final List<Mod> opened = new ArrayList<>();
-    final List<Fail> failures = new ArrayList<>();
+    public final List<Mod> running = new ArrayList<>();
+    public final List<Mod> released = new ArrayList<>();
+    public final List<Mod> opened = new ArrayList<>();
+    public final List<Fail> failures = new ArrayList<>();
     Reason unavailable;
     Reason blocker;
-    NeedsRestartException atStart;
+    public NeedsRestartException atStart;
+    /** The id of a mod that fails to start. */
+    public String failStartOf;
     int changes;
     private boolean paused;
 
     private void maybe(Fail fail) { if (failures.remove(fail)) throw new IllegalStateException(fail.name()); }
 
-    List<String> names() { return running.stream().map(Mod::toString).sorted().toList(); }
+    public List<String> names() { return running.stream().map(Mod::toString).sorted().toList(); }
 
     @Override public Reason unavailable() { return unavailable; }
     @Override public List<InstalledMod> mods() { return running.stream().map(m -> m.info).toList(); }
@@ -39,7 +41,7 @@ final class FakePlatform implements Platform<FakePlatform.Mod, FakePlatform.Mod>
     @Override public InstalledMod describe(Mod prepared) { return prepared.info; }
 
     /** Dependencies are written as {@code id:kind:version}, with {@code *} for any version. */
-    static Mod read(Path jar) throws Exception {
+    public static Mod read(Path jar) throws Exception {
         String[] words;
         try (ZipFile zip = new ZipFile(jar.toFile())) {
             words = new String(zip.getInputStream(zip.getEntry("mod.txt")).readAllBytes(), StandardCharsets.UTF_8).split(" ");
@@ -75,6 +77,7 @@ final class FakePlatform implements Platform<FakePlatform.Mod, FakePlatform.Mod>
         changes++;
         tx.step(() -> running.add(prepared), () -> running.remove(prepared));
         maybe(Fail.START);
+        if (prepared.info.id().equals(failStartOf)) throw new IllegalStateException("START");
         if (atStart != null) throw atStart;
         return prepared;
     }

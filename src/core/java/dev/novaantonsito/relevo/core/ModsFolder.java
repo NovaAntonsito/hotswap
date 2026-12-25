@@ -59,6 +59,13 @@ public final class ModsFolder {
         return changed;
     }
 
+    /** Takes this jar as known, because whoever put it there already asked. */
+    public synchronized void accept(Path jar) throws IOException {
+        hashes.put(jar, JarCopies.hash(jar));
+        settled.put(jar, new Stamp(Files.size(jar), Files.getLastModifiedTime(jar).toMillis()));
+        moving.remove(jar);
+    }
+
     private Map<Path, Stamp> scan() throws IOException {
         Map<Path, Stamp> jars = new HashMap<>();
         if (!Files.isDirectory(folder)) return jars;

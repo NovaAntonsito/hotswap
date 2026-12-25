@@ -8,6 +8,7 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
 
@@ -31,6 +32,8 @@ public final class ModManager<R, P> {
     private final Map<String, Off> off = new LinkedHashMap<>();
     /** Where each mod loaded by us came from, since what runs is a copy. */
     private final Map<String, Path> sources = new LinkedHashMap<>();
+    /** Where the jars of running mods were put away, by mod. */
+    private final Map<String, Path> moved = new ConcurrentHashMap<>();
     private final Map<String, Waiting> waiting = new LinkedHashMap<>();
     /** Mods running from one of our copies. */
     private final Collection<InstalledMod> knownCopies = new ArrayList<>();
@@ -85,39 +88,18 @@ public final class ModManager<R, P> {
         if (mod == null) return List.of(Reason.of("not_running"));
         List<Reason> reasons = new ArrayList<>(platform.blockersToRemove(platform.running(id)));
         for (InstalledMod user : DependencyCheck.usersOf(id, platform.mods())) reasons.add(Reason.of("used_by", user.name()));
-        if (mod.jar() == null) {
+        Path jar = moved.getOrDefault(id, mod.jar());
+        if (jar == null) {
             if (reasons.isEmpty()) reasons.add(Reason.of("no_jar"));
         } else {
             try {
-                reasons.addAll(inspector.inspect(mod.jar()));
+                reasons.addAll(inspector.inspect(jar));
             } catch (IOException e) {
-                log.accept("Cannot read " + mod.jar(), e);
-                reasons.add(Reason.of("unreadable", mod.jar().getFileName().toString()));
+                log.accept("Cannot read " + jar, e);
+                reasons.add(Reason.of("unreadable", jar.getFileName().toString()));
             }
         }
         return reasons.stream().distinct().toList();
-    }
-
-    /** What a jar brings. {@code mod} is null when it is not a mod. {@code reasons} is empty when it can be loaded now. */
-    public record Preview(InstalledMod mod, List<Reason> reasons) {}
-
-    /** Reads a jar that is not running and starts nothing. */
-    public Preview preview(Path jar) throws Throwable {
-        Path copy = copies.copy(jar);
-        P prepared = null;
-        try {
-            List<Reason> reasons = new ArrayList<>(inspector.inspect(copy));
-            if (reasons.contains(Reason.of("not_a_mod"))) return new Preview(null, reasons);
-            prepared = platform.prepare(copy);
-            InstalledMod mod = platform.describe(prepared);
-            reasons.addAll(platform.blockersToStart(prepared));
-            if (find(platform.mods(), mod.id()) != null) reasons.addAll(blockers(mod.id()));
-            reasons.addAll(DependencyCheck.problems(mod, platform.mods().stream().filter(m -> !m.id().equals(mod.id())).toList()));
-            return new Preview(mod, reasons.stream().distinct().toList());
-        } finally {
-            if (prepared != null) platform.discard(prepared);
-            drop(copy);
-        }
     }
 
     public Outcome turnOff(String id) {
@@ -150,6 +132,102 @@ public final class ModManager<R, P> {
     /** Adds the mod in {@code jar}, or replaces the running one with the same id. */
     public Outcome load(Path jar) {
         return exclusive(() -> change(null, jar, true));
+    }
+
+    /**
+     * What would happen with some jars that would enter the mods folder together. {@code problems}
+     * would also stop them after a restart; {@code restart} only stops them from entering live.
+     */
+    public record Review(List<InstalledMod> mods, List<Reason> problems, List<Reason> restart) {}
+
+    /** Checks the jars without running their code. {@code afterRestart} are the ids any other jar of the folder brings. */
+    public Review review(List<Path> jars, Collection<String> afterRestart) {
+        List<InstalledMod> mods = new ArrayList<>();
+        List<Reason> problems = new ArrayList<>();
+        List<Reason> restart = new ArrayList<>();
+        for (Path jar : jars) {
+            try {
+                List<Reason> reasons = inspector.inspect(jar);
+                if (reasons.contains(Reason.of("not_a_mod"))) {
+                    restart.add(Reason.of("library")); // a wrapper around other jars, which only the loader opens
+                    continue;
+                }
+                restart.addAll(reasons);
+                P prepared = platform.prepare(jar);
+                try {
+                    mods.add(platform.describe(prepared));
+                    restart.addAll(platform.blockersToStart(prepared));
+                } finally {
+                    platform.discard(prepared);
+                }
+            } catch (Throwable t) {
+                log.accept("Cannot read " + jar, t);
+                problems.add(Reason.of("unreadable", jar.getFileName().toString()));
+            }
+        }
+        Map<String, InstalledMod> now = new LinkedHashMap<>();
+        for (InstalledMod mod : platform.mods()) now.put(mod.id(), mod);
+        Map<String, InstalledMod> later = new LinkedHashMap<>(now);
+        synchronized (this) {
+            off.forEach((id, o) -> later.put(id, o.mod));
+            waiting.forEach((id, w) -> later.put(id, w.mod));
+        }
+        for (InstalledMod mod : mods) {
+            if (now.containsKey(mod.id())) restart.addAll(blockers(mod.id()));
+            now.put(mod.id(), mod);
+            later.put(mod.id(), mod);
+        }
+        for (InstalledMod mod : mods) {
+            restart.addAll(DependencyCheck.problems(mod, now.values().stream().filter(m -> !m.id().equals(mod.id())).toList()));
+            for (Reason reason : DependencyCheck.problems(mod, later.values().stream().filter(m -> !m.id().equals(mod.id())).toList())) {
+                boolean brought = reason.key().equals(Reason.of("missing_dependency").key()) && afterRestart.contains(reason.args().getFirst());
+                if (!brought) problems.add(reason);
+            }
+        }
+        return new Review(mods, problems.stream().distinct().toList(), restart.stream().distinct().toList());
+    }
+
+    /** Lists these mods as waiting for a restart, because their jars are in place but do not run yet. */
+    public synchronized void waitForRestart(List<InstalledMod> mods, List<Reason> reasons) {
+        for (InstalledMod mod : mods) waiting.put(mod.id(), new Waiting(mod, reasons));
+    }
+
+    public synchronized void stopWaiting(List<InstalledMod> mods) {
+        for (InstalledMod mod : mods) waiting.remove(mod.id());
+    }
+
+    /** The jars of those of these mods that run are at {@code to} now, and still tell whether they can leave. */
+    public void jarMoved(List<InstalledMod> mods, Path to) {
+        for (InstalledMod mod : mods) if (find(platform.mods(), mod.id()) != null) moved.put(mod.id(), to);
+    }
+
+    public void jarBack(List<InstalledMod> mods) { for (InstalledMod mod : mods) moved.remove(mod.id()); }
+
+    /** Null when a change could be tried now. */
+    public Reason unavailable() { return broken ? Reason.of("broken") : platform.unavailable(); }
+
+    /**
+     * Loads jars that need each other, in this order. If one does not load, those before it leave
+     * again. Only the last one may replace a running mod, since a replaced version does not come back.
+     */
+    public Outcome loadAll(List<Path> jars) {
+        return exclusive(() -> {
+            List<String> added = new ArrayList<>();
+            for (Path jar : jars) {
+                Outcome outcome = change(null, jar, true);
+                if (!outcome.done()) {
+                    for (String id : added.reversed()) {
+                        Outcome back = change(id, null, false);
+                        if (!back.done()) return broken(new IllegalStateException(id + " did not leave: " + back));
+                    }
+                    return outcome;
+                }
+                synchronized (this) {
+                    sources.forEach((id, source) -> { if (source.equals(jar)) added.add(id); });
+                }
+            }
+            return new Outcome(Outcome.Kind.DONE, List.of());
+        });
     }
 
     private interface Request { Outcome run() throws Throwable; }
@@ -209,7 +287,7 @@ public final class ModManager<R, P> {
                 InstalledMod before = oldId == null ? null : find(knownCopies, oldId);
                 if (before != null) { drop(before.jar()); knownCopies.remove(before); }
                 synchronized (this) {
-                    if (oldId != null) { sources.remove(oldId); waiting.remove(oldId); }
+                    if (oldId != null) { sources.remove(oldId); waiting.remove(oldId); moved.remove(oldId); }
                     if (incoming != null) {
                         off.remove(incoming.id());
                         waiting.remove(incoming.id());
