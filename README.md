@@ -80,3 +80,7 @@ Para probar un pack: `PACK=<carpeta con los jars> HEAP=6G src/ingame/run.sh pack
 A [DearIrene](https://modrinth.com/mod/irenehotwire), creadora de **Hotwire** para Fabric, por la idea de cambiar mods con el juego abierto.
 
 Relevo es un proyecto aparte, escrito desde cero para NeoForge. No usa código, textos ni imágenes de Hotwire, y DearIrene no participa en él.
+
+## Licencia
+
+MIT, ver `LICENSE`.
