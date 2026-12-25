@@ -1,0 +1,63 @@
+plugins { id 'java'; id 'net.neoforged.moddev' version '2.0.151' }
+
+group = 'dev.novaantonsito'
+version = '0.1.0'
+base.archivesName = 'relevo-neoforge-1.21.1'
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+repositories { mavenCentral() }
+
+// core: plain Java, no game and no loader. game: Minecraft only. main: NeoForge.
+// Forge will be a fourth set next to main, on top of the same core and game.
+sourceSets {
+    core
+    game
+    main { java.srcDirs = ['src/neoforge/java']; resources.srcDirs = ['src/neoforge/resources'] }
+    test { java.srcDirs = ['src/test/java'] }
+}
+
+neoForge {
+    version = project.neo_version
+    addModdingDependenciesTo(sourceSets.game)
+    runs { client { client() }; server { server() } }
+    mods { relevo { sourceSet sourceSets.core; sourceSet sourceSets.game; sourceSet sourceSets.main } }
+}
+
+dependencies {
+    coreCompileOnly 'org.ow2.asm:asm:9.7'
+    gameImplementation sourceSets.core.output
+    implementation sourceSets.core.output
+    implementation sourceSets.game.output
+    testImplementation 'org.ow2.asm:asm:9.7'
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+processResources {
+    inputs.property 'version', version
+    filesMatching('META-INF/neoforge.mods.toml') { expand version: project.version }
+}
+jar { from sourceSets.core.output, sourceSets.game.output }
+test { useJUnitPlatform() }
+
+// Tests inside the real game: a driver mod and small sample mods, each in its own jar. See src/ingame/run.sh.
+sourceSets { ingame { java.srcDirs = ['src/ingame/driver/java']; resources.srcDirs = ['src/ingame/driver/resources'] } }
+neoForge.addModdingDependenciesTo(sourceSets.ingame)
+dependencies { ['core', 'game', 'main'].each { ingameImplementation sourceSets[it].output } }
+
+def ingameJars = [tasks.register('ingameDriverJar', Jar) {
+    archiveFileName = 'relevotest.jar'
+    destinationDirectory = layout.buildDirectory.dir('ingame')
+    from sourceSets.ingame.output
+}]
+file('src/ingame/mods').eachDir { dir ->
+    def set = sourceSets.create(dir.name) { java.srcDirs = ["$dir/java"]; resources.srcDirs = ["$dir/resources"] }
+    neoForge.addModdingDependenciesTo(set)
+    dependencies.add("${dir.name}Implementation", sourceSets.ingame.output)
+    ingameJars << tasks.register("ingame${dir.name.capitalize()}Jar", Jar) {
+        archiveFileName = "${dir.name}.jar"
+        destinationDirectory = layout.buildDirectory.dir('ingame')
+        from set.output
+    }
+}
+tasks.register('ingameJars') { dependsOn ingameJars, 'jar', 'createLaunchScripts' }
