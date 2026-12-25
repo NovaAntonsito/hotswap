@@ -169,6 +169,7 @@ public final class DownloadsClient {
                     message = nothing(name, fetched.review().problems());
                     return Downloads.Result.NOTHING;
                 }
+                for (Downloads.Item item : plan.items()) relevo.log().add("download", item.project().title(), Component.literal(item.version().fileName()));
                 message = Component.translatable("relevo.download.installing", name);
                 boolean live = fetched.live() && relevo.unavailable() == null;
                 Downloads.Installation done;
@@ -178,6 +179,7 @@ public final class DownloadsClient {
                     downloads.discard(fetched); // nothing to delete unless the copy of the world failed
                     throw e;
                 }
+                String step = switch (done.result()) { case LIVE -> "done"; case AT_RESTART, ON_CLOSE -> "placed"; case NOTHING -> "refused"; case BROKEN -> "broken"; };
                 LOGGER.info("Install {}: {} {}", name, done.result(), done.reasons());
                 message = switch (done.result()) {
                     case LIVE -> Component.translatable("relevo.download.live", name).withStyle(ChatFormatting.GREEN);
@@ -186,6 +188,7 @@ public final class DownloadsClient {
                     case NOTHING -> nothing(name, done.reasons());
                     case BROKEN -> Component.translatable("relevo.broken", name).withStyle(ChatFormatting.RED);
                 };
+                relevo.log().add(step, name, message);
                 if (done.result() != Downloads.Result.NOTHING) {
                     Set<String> now = new HashSet<>(installed);
                     for (Downloads.Item item : plan.items()) now.add(item.project().id());

@@ -178,14 +178,19 @@ public final class ModManager<R, P> {
             later.put(mod.id(), mod);
         }
         for (InstalledMod mod : mods) {
-            restart.addAll(DependencyCheck.problems(mod, now.values().stream().filter(m -> !m.id().equals(mod.id())).toList()));
+            for (Reason reason : DependencyCheck.problems(mod, now.values().stream().filter(m -> !m.id().equals(mod.id())).toList())) {
+                boolean waits = isMissing(reason) && (later.containsKey(reason.args().getFirst()) || afterRestart.contains(reason.args().getFirst()));
+                restart.add(waits ? Reason.of("waits_for", reason.args().getFirst()) : reason);
+            }
             for (Reason reason : DependencyCheck.problems(mod, later.values().stream().filter(m -> !m.id().equals(mod.id())).toList())) {
-                boolean brought = reason.key().equals(Reason.of("missing_dependency").key()) && afterRestart.contains(reason.args().getFirst());
+                boolean brought = isMissing(reason) && afterRestart.contains(reason.args().getFirst());
                 if (!brought) problems.add(reason);
             }
         }
         return new Review(mods, problems.stream().distinct().toList(), restart.stream().distinct().toList());
     }
+
+    private static boolean isMissing(Reason reason) { return reason.key().equals(Reason.of("missing_dependency").key()); }
 
     /** Lists these mods as waiting for a restart, because their jars are in place but do not run yet. */
     public synchronized void waitForRestart(List<InstalledMod> mods, List<Reason> reasons) {

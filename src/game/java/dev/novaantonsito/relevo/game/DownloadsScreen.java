@@ -1,195 +1,187 @@
 package dev.novaantonsito.relevo.game;
 
-import dev.novaantonsito.relevo.core.Reason;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import net.minecraft.ChatFormatting;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.components.ObjectSelectionList;
+import net.minecraft.client.gui.components.ContainerObjectSelectionList;
 import net.minecraft.client.gui.screens.ConfirmLinkScreen;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
 import net.minecraft.util.FormattedCharSequence;
 
-/** Finds mods on Modrinth, installs and updates them, and opens CurseForge in the browser. */
-public final class DownloadsScreen extends Screen {
-    private static final int ROW = 36;
-    private static final int DETAIL_LINES = 4;
+/** The mods of Modrinth in cards, to install and update them, and a way to CurseForge in the browser. */
+public final class DownloadsScreen extends RelevoScreen {
+    private static final int CARD_WIDTH = 190, CARD_HEIGHT = 64;
     /** Ticks without typing before asking Modrinth. */
     private static final int PATIENCE = 10;
 
-    private final RelevoClient relevo;
     private final DownloadsClient downloads;
-    private final Screen parent;
-    private List<DownloadsClient.Row> shown = List.of();
-    private ModList list;
-    private EditBox search;
-    private Button install, page, updates;
+    private FlatButton all, news;
+    private Scroll<Row> list;
+    private List<DownloadsClient.Row> shown;
     private String asked;
-    private int wait;
-    private boolean showUpdates;
+    private int wait, perRow, cardWidth;
+    private boolean updates;
 
-    public DownloadsScreen(RelevoClient relevo, Screen parent) {
-        super(Component.translatable("relevo.download.title"));
-        this.relevo = relevo;
-        this.downloads = relevo.downloads();
-        this.parent = parent;
+    public DownloadsScreen(RelevoClient relevo, Screen parent) { this(relevo, new View(parent)); }
+
+    DownloadsScreen(RelevoClient relevo, View view) {
+        super(Component.translatable("relevo.tab.find"), relevo, view, Tab.FIND);
+        downloads = relevo.downloads();
     }
 
     @Override
-    protected void init() {
-        int detailTop = height - 34 - DETAIL_LINES * font.lineHeight;
-        list = addRenderableWidget(new ModList(minecraft, width, detailTop - 50, 46));
-        int searchWidth = Math.min(300, width - 40);
-        search = addRenderableWidget(new EditBox(font, (width - searchWidth) / 2, 23, searchWidth, 18, search, Component.translatable("relevo.download.search")));
-        search.setHint(Component.translatable("relevo.download.search").withStyle(ChatFormatting.DARK_GRAY));
-        search.setMaxLength(100);
-        search.setResponder(text -> wait = PATIENCE);
-        search.visible = !showUpdates;
-        int buttonWidth = Math.min(100, (width - 32) / 5);
-        int x = (width - buttonWidth * 5 - 16) / 2;
-        int y = height - 26;
-        install = addRenderableWidget(button("install", x, y, buttonWidth, b -> pressInstall()));
-        page = addRenderableWidget(button("page", x += buttonWidth + 4, y, buttonWidth,
-                b -> ConfirmLinkScreen.confirmLinkNow(this, "https://modrinth.com/mod/" + selected().project().slug())));
-        addRenderableWidget(button("curseforge", x += buttonWidth + 4, y, buttonWidth,
-                b -> ConfirmLinkScreen.confirmLinkNow(this, downloads.curseForgePage(curseForgeText()))));
-        updates = addRenderableWidget(button(showUpdates ? "back" : "news", x += buttonWidth + 4, y, buttonWidth, b -> toggleUpdates()));
-        addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> onClose()).bounds(x + buttonWidth + 4, y, buttonWidth, 20).build());
-        shown = List.of();
+    void build() {
+        all = choice("popular", LEFT, false);
+        news = choice("news", all.getRight(), true);
+        FlatButton curseForge = addRenderableWidget(FlatButton.fitting(font, FlatButton.Kind.PLAIN, Component.translatable("relevo.download.curseforge"), 0, top(), BAR,
+                () -> ConfirmLinkScreen.confirmLinkNow(this, downloads.curseForgePage(view.search.strip()))));
+        curseForge.setX(width - LEFT - curseForge.getWidth());
+        perRow = Math.max(1, (contentWidth() - 8 + GAP) / (CARD_WIDTH + GAP));
+        cardWidth = (contentWidth() - 8 - (perRow - 1) * GAP) / perRow;
+        int listTop = top() + BAR + GAP - 4;
+        list = addRenderableWidget(new Scroll<>(this, LEFT, listTop, contentWidth(), bottom() - listTop, CARD_HEIGHT + GAP));
+        shown = null;
         if (asked == null) ask();
-        if (!showUpdates) setInitialFocus(search);
-        refresh();
     }
 
-    private static Button button(String key, int x, int y, int width, Button.OnPress press) {
-        return Button.builder(Component.translatable("relevo.download." + key), press).bounds(x, y, width, 20).build();
-    }
-
-    private DownloadsClient.Row selected() { return list.getSelected() == null ? null : list.getSelected().row; }
-
-    /** What the player typed or, with nothing typed, the chosen mod. */
-    private String curseForgeText() {
-        String text = search.getValue().strip();
-        return !text.isEmpty() || selected() == null ? text : selected().project().title();
+    private FlatButton choice(String key, int x, boolean wanted) {
+        return addRenderableWidget(FlatButton.fitting(font, FlatButton.Kind.PLAIN, Component.translatable("relevo.download." + key), x, top(), BAR, () -> {
+            if (updates == wanted) return;
+            updates = wanted;
+            downloads.clearMessage();
+            ask();
+        }));
     }
 
     private void ask() {
-        asked = search.getValue().strip();
+        asked = view.search.strip();
         wait = 0;
-        if (showUpdates) downloads.searchUpdates();
+        list.setScrollAmount(0);
+        if (updates) downloads.searchUpdates();
         else downloads.search(asked);
     }
 
-    private void toggleUpdates() {
-        showUpdates = !showUpdates;
+    @Override
+    void searched() {
+        wait = PATIENCE;
+        updates = false; // typing looks for mods, wherever it starts
         downloads.clearMessage();
-        asked = null;
-        rebuildWidgets();
-    }
-
-    private void pressInstall() {
-        downloads.plan(selected().project(), plan -> {
-            if (minecraft.screen == this) minecraft.setScreen(new DownloadConfirmScreen(this, plan, backUp -> downloads.install(plan, backUp)));
-        });
     }
 
     @Override
-    public void tick() {
-        if (wait > 0 && --wait == 0 && !showUpdates && !search.getValue().strip().equals(asked)) ask();
-        refresh();
-        if (!showUpdates && list.isAtEnd()) downloads.searchMore(asked);
-    }
-
-    private void refresh() {
+    void update() {
+        if (wait > 0 && --wait == 0) ask();
+        all.kind = updates ? FlatButton.Kind.PLAIN : FlatButton.Kind.STRONG;
+        news.kind = updates ? FlatButton.Kind.STRONG : FlatButton.Kind.PLAIN;
         List<DownloadsClient.Row> now = downloads.rows();
         if (now != shown) {
             shown = now;
-            list.show(now);
+            List<Row> rows = new ArrayList<>();
+            for (int i = 0; i < now.size(); i += perRow) rows.add(new Row(now.subList(i, Math.min(now.size(), i + perRow))));
+            list.show(rows);
         }
-        DownloadsClient.Row row = selected();
-        boolean update = row != null && row.update() != null;
-        install.setMessage(Component.translatable(update ? "relevo.download.update" : "relevo.download.install"));
-        install.active = row != null && (update || !downloads.isInstalled(row.project())) && !downloads.isBusy() && !relevo.isBusy() && relevo.unavailable() == null;
-        page.active = row != null;
-        updates.active = !downloads.isBusy();
+        for (Row row : list.children()) row.cards.forEach(Card::update);
+        if (!updates && wait == 0 && !now.isEmpty() && list.getScrollAmount() >= list.getMaxScroll()) downloads.searchMore(asked);
     }
 
     @Override
-    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        super.render(graphics, mouseX, mouseY, partialTick);
-        graphics.drawCenteredString(font, showUpdates ? Component.translatable("relevo.download.updates") : title, width / 2, 8, 0xFFFFFF);
-        if (shown.isEmpty()) {
-            Component text = Component.translatable(downloads.isSearching() ? "relevo.download.searching" : showUpdates ? "relevo.download.up_to_date" : "relevo.download.none");
-            graphics.drawCenteredString(font, text, width / 2, 60, 0xAAAAAA);
-        }
-        int y = height - 30 - DETAIL_LINES * font.lineHeight;
-        List<FormattedCharSequence> lines = font.split(detail(), width - 20);
-        for (int i = 0; i < Math.min(lines.size(), DETAIL_LINES); i++, y += font.lineHeight) graphics.drawString(font, lines.get(i), 10, y, 0xFFFFFF);
-    }
-
-    private Component detail() {
-        Reason unavailable = relevo.unavailable();
-        if (unavailable != null) return RelevoClient.text(unavailable).copy().withStyle(ChatFormatting.GOLD);
-        if (!downloads.message().getString().isEmpty()) return downloads.message();
-        return Component.translatable("relevo.download.select").withStyle(ChatFormatting.GRAY);
-    }
+    Component message() { return downloads.message(); }
 
     @Override
-    public void onClose() { minecraft.setScreen(parent); }
+    Component summary() { return Component.translatable(updates ? "relevo.download.summary.updates" : "relevo.download.summary", downloads.rows().size()); }
 
-    private final class ModList extends ObjectSelectionList<ModList.Line> {
-        ModList(Minecraft minecraft, int width, int height, int y) { super(minecraft, width, height, y, ROW); }
+    @Override
+    void draw(GuiGraphics graphics, int mouseX, int mouseY) {
+        if (!list.children().isEmpty()) return;
+        String key = downloads.isSearching() || wait > 0 ? "searching" : updates ? "up_to_date" : "none";
+        Look.text(graphics, font, Component.translatable("relevo.download." + key), LEFT + 4, top() + BAR + 14, Look.WHITE);
+    }
 
-        void show(List<DownloadsClient.Row> rows) {
-            double scroll = getScrollAmount();
-            String chosen = getSelected() == null ? null : getSelected().row.project().id();
-            clearEntries();
-            setSelected(null);
-            for (DownloadsClient.Row row : rows) {
-                Line line = new Line(row);
-                addEntry(line);
-                if (row.project().id().equals(chosen)) setSelected(line);
+    private void install(DownloadsClient.Row row) {
+        downloads.plan(row.project(), plan -> {
+            if (minecraft.screen == this) minecraft.setScreen(new DownloadConfirmScreen(relevo, view, this, plan, backUp -> downloads.install(plan, backUp)));
+        });
+    }
+
+    private final class Row extends ContainerObjectSelectionList.Entry<Row> {
+        final List<Card> cards = new ArrayList<>();
+        private final List<FlatButton> buttons = new ArrayList<>();
+
+        Row(List<DownloadsClient.Row> mods) {
+            for (DownloadsClient.Row mod : mods) {
+                Card card = new Card(mod);
+                cards.add(card);
+                buttons.addAll(List.of(card.page, card.install));
             }
-            setScrollAmount(scroll);
         }
 
-        boolean isAtEnd() { return getItemCount() > 0 && getScrollAmount() >= getMaxScroll(); }
+        @Override
+        public List<FlatButton> children() { return buttons; }
 
         @Override
-        public int getRowWidth() { return Math.min(400, width - 40); }
+        public List<FlatButton> narratables() { return buttons; }
 
         @Override
-        protected int getScrollbarPosition() { return getRowRight() + 8; }
+        public void render(GuiGraphics graphics, int index, int top, int left, int width, int height, int mouseX, int mouseY, boolean hovered, float partialTick) {
+            for (int i = 0; i < cards.size(); i++) cards.get(i).render(graphics, left + i * (cardWidth + GAP), top, mouseX, mouseY, partialTick);
+        }
+    }
 
-        final class Line extends ObjectSelectionList.Entry<Line> {
-            final DownloadsClient.Row row;
+    private final class Card {
+        final FlatButton page, install;
+        private final DownloadsClient.Row row;
+        private final List<FormattedCharSequence> description;
 
-            Line(DownloadsClient.Row row) { this.row = row; }
+        Card(DownloadsClient.Row row) {
+            this.row = row;
+            page = button(FlatButton.Kind.PLAIN, "page", () -> ConfirmLinkScreen.confirmLinkNow(DownloadsScreen.this, "https://modrinth.com/mod/" + row.project().slug()));
+            install = button(FlatButton.Kind.STRONG, row.update() == null ? "install" : "update", () -> install(row));
+            List<FormattedCharSequence> lines = font.split(Component.literal(row.project().description()), cardWidth - 22);
+            description = lines.size() <= 2 ? lines : List.of(lines.get(0), FormattedCharSequence.composite(lines.get(1), FormattedCharSequence.forward("...", Style.EMPTY)));
+            update();
+        }
 
-            @Override
-            public Component getNarration() { return Component.translatable("narrator.select", row.project().title()); }
+        private FlatButton button(FlatButton.Kind kind, String key, Runnable press) {
+            FlatButton button = FlatButton.fitting(font, kind, Component.translatable("relevo.download." + key), 0, 0, 14, press);
+            button.about = row.project().title();
+            return button;
+        }
 
-            private Component under() {
-                if (row.update() == null) return Component.translatable("relevo.download.by", row.project().author(), String.format(Locale.ROOT, "%,d", row.project().downloads()).replace(',', '.'));
-                return Component.translatable("relevo.download.change", row.update().installed().version().number(), row.update().version().number());
+        private boolean installed() { return row.update() == null && downloads.isInstalled(row.project()); }
+
+        void update() {
+            install.visible = !installed();
+            install.active = canChange() && !downloads.isBusy();
+        }
+
+        private Component under() {
+            if (row.update() != null) return Component.translatable("relevo.download.change", row.update().installed().version().number(), row.update().version().number());
+            return Component.translatable("relevo.download.by", row.project().author(), String.format(Locale.ROOT, "%,d", row.project().downloads()).replace(',', '.'));
+        }
+
+        void render(GuiGraphics graphics, int x, int y, int mouseX, int mouseY, float partialTick) {
+            boolean over = mouseX >= x && mouseX < x + cardWidth && mouseY >= y && mouseY < y + CARD_HEIGHT;
+            Look.box(graphics, x, y, cardWidth, CARD_HEIGHT, Look.PANEL, over ? Look.EDGE : Look.LINE);
+            ModsScreen.monogram(graphics, font, row.project().title(), x + 5, y + 5, 20);
+            int room = cardWidth - 36;
+            Look.text(graphics, font, Look.fit(font, Look.bold(row.project().title()), room), x + 30, y + 6, Look.WHITE);
+            Look.text(graphics, font, Look.fit(font, under(), room), x + 30, y + 16, row.update() == null ? Look.DIM : Look.GREEN);
+            for (int i = 0; i < description.size(); i++) graphics.drawString(font, description.get(i), x + 5, y + 29 + i * 8, Look.TEXT, false);
+            int buttonY = y + CARD_HEIGHT - 18;
+            if (installed()) {
+                graphics.fill(x + 5, buttonY + 6, x + 9, buttonY + 10, Look.GREEN);
+                Look.text(graphics, font, Component.translatable("relevo.download.installed"), x + 12, buttonY + 4, Look.TEXT);
             }
-
-            @Override
-            public void render(GuiGraphics graphics, int index, int top, int left, int width, int height, int mouseX, int mouseY, boolean hovered, float partialTick) {
-                int room = width - 12;
-                if (row.update() == null && downloads.isInstalled(row.project())) {
-                    Component state = Component.translatable("relevo.download.installed").withStyle(ChatFormatting.GREEN);
-                    graphics.drawString(font, state, left + width - font.width(state) - 8, top + 1, 0xFFFFFF);
-                    room -= font.width(state) + 8;
-                }
-                graphics.drawString(font, font.plainSubstrByWidth(row.project().title(), room), left + 4, top + 1, 0xFFFFFF);
-                graphics.drawString(font, font.plainSubstrByWidth(under().getString(), width - 12), left + 4, top + 11, 0x55FFFF);
-                graphics.drawString(font, font.plainSubstrByWidth(row.project().description(), width - 12), left + 4, top + 21, 0x808080);
+            int right = x + cardWidth - 4;
+            for (FlatButton button : List.of(install, page)) {
+                if (!button.visible) continue;
+                right -= button.getWidth();
+                button.setPosition(right, buttonY);
+                button.render(graphics, mouseX, mouseY, partialTick);
+                right -= 3;
             }
         }
     }

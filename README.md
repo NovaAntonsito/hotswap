@@ -46,7 +46,7 @@ Prende, apaga, agrega y actualiza mods sin cerrar el juego. Minecraft 1.21.1, Ne
 
 ## Descargas
 
-1. Apretá Buscar mods en el menú principal o de pausa.
+1. Abrí HotSwap y andá a la pestaña Buscar.
 2. Elegí un mod y apretá Instalar. Antes de bajar nada, muestra todo lo que va a descargar.
 3. En Novedades están las versiones nuevas de los mods que ya tenés.
 

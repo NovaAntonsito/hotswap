@@ -8,7 +8,6 @@ import dev.novaantonsito.relevo.core.ModManager;
 import dev.novaantonsito.relevo.core.download.Downloads;
 import dev.novaantonsito.relevo.core.download.Modrinth;
 import dev.novaantonsito.relevo.game.DownloadsClient;
-import dev.novaantonsito.relevo.game.DownloadsScreen;
 import dev.novaantonsito.relevo.game.ModsScreen;
 import dev.novaantonsito.relevo.game.RelevoClient;
 import dev.novaantonsito.relevo.game.WorldBackup;
@@ -89,9 +88,6 @@ public final class RelevoMod {
             Screen screen = event.getScreen();
             if (!(screen instanceof TitleScreen) && !(screen instanceof PauseScreen pause && pause.showsPauseMenu())) return;
             event.addListener(Button.builder(Component.translatable("relevo.title"), b -> open(screen)).bounds(4, 4, 80, 20).build());
-            if (client.downloads() == null) return;
-            event.addListener(Button.builder(Component.translatable("relevo.download.open"), b -> Minecraft.getInstance().setScreen(new DownloadsScreen(client, screen)))
-                    .bounds(4, 28, 80, 20).build());
         });
         NeoForge.EVENT_BUS.addListener((GameShuttingDownEvent event) -> {
             try {

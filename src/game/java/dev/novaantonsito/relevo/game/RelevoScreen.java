@@ -26,7 +26,7 @@ abstract class RelevoScreen extends Screen {
         View(Screen parent) { this.parent = parent; }
     }
 
-    enum Tab { MODS, NEW, LOG }
+    enum Tab { MODS, NEW, FIND, LOG }
 
     static final int LEFT = 14, GAP = 5, BAR = 16, FOOT = 14;
 
@@ -83,7 +83,7 @@ abstract class RelevoScreen extends Screen {
         search.setBordered(false);
         search.setMaxLength(100);
         search.setTextColor(Look.WHITE);
-        search.setHint(Component.translatable("relevo.search").withColor(Look.DIM));
+        search.setHint(Component.translatable(tab == Tab.FIND ? "relevo.search.find" : "relevo.search").withColor(Look.DIM));
         search.setValue(view.search);
         search.setResponder(text -> {
             if (text.equals(view.search)) return;
@@ -93,6 +93,7 @@ abstract class RelevoScreen extends Screen {
         int x = LEFT + searchWidth + GAP;
         x = (modsTab = tab(Tab.MODS, x, () -> new ModsScreen(relevo, view))).getRight();
         x = (newTab = tab(Tab.NEW, x, () -> new NewJarsScreen(relevo, view))).getRight();
+        if (relevo.downloads() != null) x = tab(Tab.FIND, x, () -> new DownloadsScreen(relevo, view)).getRight();
         tab(Tab.LOG, x, () -> new LogScreen(relevo, view));
         Component back = Component.translatable("relevo.button.close");
         close = addRenderableWidget(FlatButton.fitting(font, FlatButton.Kind.PLAIN, back, 0, 10, BAR, this::leave));
@@ -109,6 +110,7 @@ abstract class RelevoScreen extends Screen {
         return switch (which) {
             case MODS -> Component.translatable("relevo.tab.mods", relevo.mods().size());
             case NEW -> Component.translatable("relevo.tab.new", relevo.pending().size());
+            case FIND -> Component.translatable("relevo.tab.find");
             case LOG -> Component.translatable("relevo.tab.log");
         };
     }
@@ -156,8 +158,11 @@ abstract class RelevoScreen extends Screen {
     private Component footer() {
         Reason unavailable = relevo.unavailable();
         if (unavailable != null) return RelevoClient.text(unavailable).copy().withColor(Look.AMBER);
-        return relevo.message().getString().isEmpty() ? summary() : relevo.message();
+        return message().getString().isEmpty() ? summary() : message();
     }
+
+    /** What happened last, or is happening now. */
+    Component message() { return relevo.message(); }
 
     /** What goes under the buttons. */
     void draw(GuiGraphics graphics, int mouseX, int mouseY) {}

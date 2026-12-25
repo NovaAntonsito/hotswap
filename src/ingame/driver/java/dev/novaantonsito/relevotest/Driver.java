@@ -801,95 +801,56 @@ public final class Driver {
     /** With the real Modrinth. {@code build-guide} may load live and {@code jade} does. */
     private void download() throws Throwable {
         var downloads = relevo().downloads();
-        shot("d1-search", new dev.novaantonsito.relevo.game.DownloadsScreen(relevo(), null), null);
+        open(new ModsScreen(relevo(), null));
+        click("Buscar");
         until("popular mods", 60, () -> !downloads.isSearching());
-        Thread.sleep(500);
-        shot("d2-popular", mc.screen, null);
+        shot("d1-popular");
         expect("a page of mods", 50, () -> downloads.rows().size());
         expect("scrolling to the end brings more", 100, () -> {
-            onClient(() -> { downloads.searchMore(""); return null; });
-            until("more", 60, () -> !downloads.isSearching());
+            onClient(() -> { mc.screen.mouseScrolled(mc.getWindow().getGuiScaledWidth() / 2.0, mc.getWindow().getGuiScaledHeight() / 2.0, 0, -1000); return null; });
+            until("more", 60, () -> !downloads.isSearching() && downloads.rows().size() > 50);
             return downloads.rows().size();
         });
-        for (String slug : System.getProperty("relevotest.names", "build-guide,jade").split(",")) {
+        for (String slug : System.getProperty("relevotest.names", "jade,jade-addons-forge").split(",")) {
             type(slug.replace('-', ' '));
-            until("results", 60, () -> !downloads.isSearching() && downloads.rows().stream().anyMatch(r -> r.project().slug().equals(slug)));
-            Thread.sleep(300);
-            var project = downloads.rows().stream().filter(r -> r.project().slug().equals(slug)).findFirst().orElseThrow().project();
-            shot("d3-" + slug, mc.screen, project.title());
-            press("Instalar");
+            until("results", 60, () -> !downloads.isSearching() && !downloads.rows().isEmpty() && downloads.rows().getFirst().project().slug().equals(slug));
+            var project = downloads.rows().getFirst().project();
+            shot("d2-" + slug);
+            click("Instalar");
             until("plan", 60, () -> !downloads.isBusy() && !(mc.screen instanceof dev.novaantonsito.relevo.game.DownloadsScreen));
-            Thread.sleep(300);
-            shot("d4-" + slug, mc.screen, null);
-            press("Descargar");
+            shot("d3-" + slug);
+            click("Descargar");
             until("installed", 120, () -> !downloads.isBusy() && mc.getOverlay() == null);
-            Thread.sleep(500);
-            shot("d5-" + slug, mc.screen, null);
+            shot("d4-" + slug);
             results.add("info " + slug + " | " + downloads.message().getString());
             expect(slug + " is marked as installed", true, () -> downloads.isInstalled(project));
         }
         expect("nobody asks about jars that were agreed to", List.of(), () -> { Thread.sleep(5000); return relevo().pending(); });
         results.add("info mods | " + relevo().mods().stream().map(m -> m.id() + " " + m.state()).toList());
-        shot("d6-mods", new ModsScreen(relevo(), null), null);
         // An old version, to update it with a world open.
         enterWorld();
+        open(new ModsScreen(relevo(), null));
+        click("Buscar");
         expect("updates are found", true, () -> {
-            onClient(() -> { mc.setScreen(new dev.novaantonsito.relevo.game.DownloadsScreen(relevo(), null)); return null; });
-            press("Novedades");
+            click("Novedades");
             until("updates", 60, () -> !downloads.isSearching() && !downloads.rows().isEmpty());
             return downloads.rows().getFirst().update() != null;
         });
-        Thread.sleep(300);
         var old = downloads.rows().getFirst().update();
-        shot("d7-updates", mc.screen, old.project().title());
-        press("Actualizar");
+        shot("d5-updates");
+        click("Actualizar");
         until("plan", 60, () -> !downloads.isBusy() && !(mc.screen instanceof dev.novaantonsito.relevo.game.DownloadsScreen));
-        Thread.sleep(400);
-        shot("d7b-confirm", mc.screen, null);
-        press("Descargar");
+        shot("d6-confirm");
+        click("Copiar el mundo y descargar");
         until("updated", 120, () -> !downloads.isBusy() && mc.getOverlay() == null);
-        results.add("info update | " + downloads.message().getString() + " | backups " + (Files.isDirectory(Path.of("backups")) ? Files.list(Path.of("backups")).count() : 0)
-                + " | " + relevo().mods().stream().filter(m -> m.name().equals(old.project().title())).toList());
+        results.add("info update | " + downloads.message().getString() + " | " + relevo().mods().stream().filter(m -> m.name().equals(old.project().title())).toList());
+        expect("the world was copied first", 1L, () -> { try (Stream<Path> zips = Files.list(Path.of("backups"))) { return zips.count(); } });
         expect("the old jar is gone and the new one is there", "false true", () -> Files.exists(old.installed().jar()) + " " + Files.exists(MODS.resolve(old.version().fileName())));
-        Thread.sleep(300);
-        shot("d8-updated", mc.screen, null);
+        shot("d7-updated");
+        click("Registro");
+        shot("d8-log");
     }
 
     // For the screen of the downloads, which is still made of the game's own list and buttons.
-
-    private void shot(String name, net.minecraft.client.gui.screens.Screen screen, String select) throws Exception {
-        onClient(() -> { mc.setScreen(screen); return null; });
-        Thread.sleep(400);
-        if (select != null) {
-            // Through the keyboard, like a player: down until the wanted row is the selected one.
-            onClient(() -> {
-                for (var child : screen.children()) {
-                    if (!(child instanceof net.minecraft.client.gui.components.ObjectSelectionList<?> list)) continue;
-                    screen.setFocused(list);
-                    for (int i = 0; i < list.children().size(); i++) {
-                        screen.keyPressed(264, 0, 0);
-                        var row = list.getSelected();
-                        if (row != null && row.getNarration().getString().contains(select)) break;
-                    }
-                }
-                return null;
-            });
-            Thread.sleep(1500);
-        }
-        shot(name);
-    }
-
-    private void press(String button) throws Exception {
-        onClient(() -> {
-            for (var child : List.copyOf(mc.screen.children())) {
-                if (child instanceof net.minecraft.client.gui.components.Button b && b.getMessage().getString().equals(button)) {
-                    if (!b.active) throw new IllegalStateException(button + " cannot be pressed");
-                    b.onPress();
-                    return null;
-                }
-            }
-            throw new IllegalStateException("No button " + button);
-        });
-    }
 
 }

@@ -246,7 +246,9 @@ class DownloadsTest {
         assertEquals(List.of(ModState.NEEDS_RESTART, ModState.NEEDS_RESTART), manager.list().stream().map(ModManager.Entry::state).toList());
         // Another mod that needs one of those can come too, but has to wait with them.
         publish("addon", 1, "release", "addon 1 mod:REQUIRED:*", needs("mod"));
-        assertEquals(Downloads.Result.AT_RESTART, install("addon").result());
+        Downloads.Installation waits = install("addon");
+        assertEquals(Downloads.Result.AT_RESTART, waits.result());
+        assertEquals(List.of(Reason.of("waits_for", "mod")), waits.reasons());
     }
 
     @Test

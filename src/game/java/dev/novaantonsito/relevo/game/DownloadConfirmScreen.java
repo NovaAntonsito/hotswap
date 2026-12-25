@@ -5,60 +5,81 @@ import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.Checkbox;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 
 /** Shows everything that would be downloaded, before downloading anything. */
-final class DownloadConfirmScreen extends Screen {
-    private final Screen parent;
+final class DownloadConfirmScreen extends RelevoScreen {
+    private static final int WIDTH = 300, MOST = 12;
+
+    private final Screen before;
     private final Downloads.Plan plan;
     private final Consumer<Boolean> install;
-    private Checkbox backUp;
 
-    DownloadConfirmScreen(Screen parent, Downloads.Plan plan, Consumer<Boolean> install) {
-        super(Component.translatable("relevo.download.confirm", plan.items().getLast().project().title()));
-        this.parent = parent;
+    DownloadConfirmScreen(RelevoClient relevo, View view, Screen before, Downloads.Plan plan, Consumer<Boolean> install) {
+        super(Component.translatable("relevo.download.confirm", plan.items().getLast().project().title()), relevo, view, null);
+        this.before = before;
         this.plan = plan;
         this.install = install;
     }
 
+    private int lines() { return Math.min(plan.items().size(), MOST); }
+
+    private int buttons() { return minecraft.level == null ? 2 : 3; }
+
+    private int boxHeight() { return 58 + lines() * 10 + buttons() * 22; }
+
+    private int left() { return (width - WIDTH) / 2; }
+
+    private int boxTop() { return (height - boxHeight()) / 2; }
+
     @Override
-    protected void init() {
-        if (minecraft.level != null) {
-            Component text = Component.translatable("relevo.download.confirm.backup");
-            backUp = addRenderableWidget(Checkbox.builder(text, font).pos((width - font.width(text) - 24) / 2, height - 54).selected(backUp == null || backUp.selected()).build());
+    void build() {
+        int x = left() + 10, y = boxTop() + 54 + lines() * 10;
+        if (minecraft.level == null) {
+            choice(FlatButton.Kind.STRONG, "confirm.yes", x, y, () -> go(false));
+        } else {
+            choice(FlatButton.Kind.STRONG, "yes_backup", x, y, () -> go(true));
+            choice(FlatButton.Kind.OUTLINE, "no_backup", x, y += 22, () -> go(false));
         }
-        addRenderableWidget(Button.builder(Component.translatable("relevo.download.confirm.yes"), b -> {
-            minecraft.setScreen(parent);
-            install.accept(backUp != null && backUp.selected());
-        }).bounds(width / 2 - 154, height - 28, 150, 20).build());
-        addRenderableWidget(Button.builder(CommonComponents.GUI_CANCEL, b -> onClose()).bounds(width / 2 + 4, height - 28, 150, 20).build());
+        button(FlatButton.Kind.PLAIN, "cancel", x, y + 22, WIDTH - 20, 18, this::onClose);
+    }
+
+    private void choice(FlatButton.Kind kind, String key, int x, int y, Runnable press) {
+        addRenderableWidget(new FlatButton(font, kind, Component.translatable("relevo.download." + key), x, y, WIDTH - 20, 18, press));
+    }
+
+    private void go(boolean backUp) {
+        minecraft.setScreen(before);
+        install.accept(backUp);
     }
 
     @Override
-    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        super.render(graphics, mouseX, mouseY, partialTick);
-        graphics.drawCenteredString(font, title, width / 2, 16, 0xFFFFFF);
+    Component summary() { return Component.empty(); }
+
+    @Override
+    void searched() {}
+
+    @Override
+    void draw(GuiGraphics graphics, int mouseX, int mouseY) {
+        int x = left() + 10, y = boxTop();
+        Look.box(graphics, left(), y, WIDTH, boxHeight(), Look.PANEL, Look.LINE);
+        Look.text(graphics, font, Look.fit(font, Look.bold(title), WIDTH - 20), x, y + 10, Look.AMBER);
         String size = String.format(Locale.ROOT, "%.1f", Math.max(0.1, plan.size() / 1e6));
-        int y = 32;
-        for (var line : font.split(Component.translatable("relevo.download.confirm.text", size), Math.min(width - 40, 400))) {
-            graphics.drawCenteredString(font, line, width / 2, y, 0xAAAAAA);
-            y += font.lineHeight;
-        }
-        y += 8;
+        graphics.drawWordWrap(font, Component.translatable("relevo.download.confirm.text", size), x, y + 24, WIDTH - 20, Look.TEXT);
         List<Downloads.Item> items = plan.items().reversed(); // the one that was asked for first
-        int room = Math.max(1, (height - 64 - y) / 12);
-        int count = items.size() <= room ? items.size() : room - 1;
+        int count = items.size() <= MOST ? items.size() : MOST - 1;
+        y += 48;
         for (Downloads.Item item : items.subList(0, count)) {
-            graphics.drawCenteredString(font, Component.translatable("relevo.download.confirm.item", item.project().title(), item.version().number()), width / 2, y, 0xFFFFFF);
-            y += 12;
+            Component version = Component.literal(item.version().number());
+            int versionWidth = Math.min(font.width(version), 110);
+            Look.text(graphics, font, Look.fit(font, version, 110), x + WIDTH - 20 - versionWidth, y, Look.DIM);
+            Look.text(graphics, font, Look.fit(font, Look.bold(item.project().title()), WIDTH - 30 - versionWidth), x, y, Look.WHITE);
+            y += 10;
         }
-        if (count < items.size()) graphics.drawCenteredString(font, Component.translatable("relevo.download.confirm.more", items.size() - count), width / 2, y, 0xFFFFFF);
+        if (count < items.size()) Look.text(graphics, font, Component.translatable("relevo.download.confirm.more", items.size() - count), x, y, Look.DIM);
     }
 
     @Override
-    public void onClose() { minecraft.setScreen(parent); }
+    public void onClose() { minecraft.setScreen(before); }
 }
