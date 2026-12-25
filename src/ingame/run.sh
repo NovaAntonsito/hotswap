@@ -12,6 +12,8 @@ LANG_CODE=en_us
 case $S in
   refusals) cp "$JARS"/{content,network,thread,novaqol}.jar "$R/mods/";;
   shots) cp "$JARS"/{content,novaqol}.jar "$R/mods/"; LANG_CODE=es_ar;;
+  pack|pack-soak) cp "$PACK"/*.jar "$R/mods/"; LANG_CODE=es_ar # PACK=<folder with the mods to try>
+    [ -d "$PACK/../config" ] && cp -r "$PACK/../config" "$R/";;
   soak-novaqol) cp "$JARS/novaqol1.jar" "$R/mods/novaqol.jar";;
 esac
 if [ $S = refusals ]; then
@@ -42,8 +44,8 @@ else
   PROGRAM=(net.neoforged.devlaunch.Main @"$M/clientRunProgramArgs.txt")
 fi
 cd "$R"
-timeout ${LIMIT:-560} xvfb-run -a -s '-screen 0 1280x720x24' "$J" -Xmx3G -XX:+UseG1GC "${LAUNCH[@]}" \
-  -Drelevotest.scenario=$S -Drelevotest.jars="$JARS" ${DUMP:+-Drelevotest.dump="$DUMP"} "${PROGRAM[@]}" --width 1280 --height 720 > log.txt 2>&1 || true
+timeout ${LIMIT:-560} xvfb-run -a -s '-screen 0 1280x720x24' "$J" -Xmx${HEAP:-3G} -XX:+UseG1GC "${LAUNCH[@]}" \
+  -Drelevotest.scenario=$S -Drelevotest.jars="$JARS" ${NAMES:+-Drelevotest.names="$NAMES"} ${DUMP:+-Drelevotest.dump="$DUMP"} "${PROGRAM[@]}" --width 1280 --height 720 > log.txt 2>&1 || true
 [ $S = title ] && { grep -q '^key_key.sample.go:key.keyboard.j' options.txt && echo 'ok   the key of a mod left off is saved' || echo 'FAIL the key of a mod left off is saved'; } >> results.txt
 [ $S = remote ] && { grep -qi 'relevo.*exception\|Failed to start' "$V/log.txt" || ! grep -q 'Done (' "$V/log.txt"; } && echo 'FAIL the server starts with Relevo installed' >> results.txt
 echo "== $S"; cat results.txt 2>/dev/null || { echo 'FAIL no results'; tail -30 log.txt; }

@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 import net.minecraft.core.registries.Registries;
+import net.neoforged.fml.ModList;
 import net.neoforged.fml.event.IModBusEvent;
 import net.neoforged.neoforge.registries.DataPackRegistriesHooks;
 
@@ -100,6 +101,22 @@ final class NeoForgeRules implements JarRules {
         } catch (ClassNotFoundException | LinkageError e) {
             return null; // starting the mod will tell
         }
+    }
+
+    @Override
+    public Reason annotation(String className) {
+        try {
+            String module = Class.forName(className, false, NeoForgeRules.class.getClassLoader()).getModule().getName();
+            for (var file : ModList.get().getModFiles()) {
+                String id = file.getMods().isEmpty() ? "neoforge" : file.getMods().getFirst().getModId();
+                if (file.moduleName().equals(module) && !id.equals("minecraft") && !id.equals("neoforge")) {
+                    return Reason.of("plugin", file.getMods().getFirst().getDisplayName());
+                }
+            }
+        } catch (ClassNotFoundException | LinkageError e) {
+            // The mod that would look for it is not here.
+        }
+        return null;
     }
 
     /** Null when this is not an event, or a mod can listen to it without having been there at startup. */

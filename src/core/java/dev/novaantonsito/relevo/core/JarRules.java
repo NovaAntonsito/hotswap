@@ -20,5 +20,8 @@ public interface JarRules {
     /** Null when the class can be used live. {@code className} uses dots. */
     Reason forbiddenType(String className);
 
+    /** Null unless another mod looks for classes marked like this one when the game starts, as JEI does with plugins. */
+    Reason annotation(String className);
+
     record StartupFile(String prefix, Reason reason) {}
 }

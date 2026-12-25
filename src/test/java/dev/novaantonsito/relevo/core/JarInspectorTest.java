@@ -53,6 +53,21 @@ class JarInspectorTest {
     }
 
     @Test
+    void findsPluginsOfOtherMods() throws IOException {
+        assertEquals(List.of(Reason.of("plugin", "Viewer")), inspect("mod/Main.class", Jars.annotated("Lviewer/Plugin;")));
+        assertEquals(CLEAN, inspect("mod/Main.class", Jars.annotated("Lother/Plugin;")));
+    }
+
+    @Test
+    void readsAChangedJarAgain() throws IOException {
+        JarInspector inspector = new JarInspector(Jars.RULES);
+        Path jar = Jars.write(dir.resolve("c.jar"), "a 1", Map.of());
+        assertEquals(CLEAN, inspector.inspect(jar));
+        Jars.write(jar, "a 1", Map.of("nested/lib.jar", new byte[0]));
+        assertEquals(List.of(Reason.of("nested_jars")), inspector.inspect(jar));
+    }
+
+    @Test
     void brokenJarsAreErrorsAndNotFreeMods() throws IOException {
         assertThrows(IOException.class, () -> inspect("mod/Main.class", new byte[] {1, 2, 3}));
         Path half = Files.write(dir.resolve("half.jar"), new byte[] {'P', 'K', 3, 4});

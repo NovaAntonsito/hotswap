@@ -7,6 +7,8 @@ import dev.novaantonsito.relevo.core.Outcome;
 import dev.novaantonsito.relevo.core.Reason;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -39,6 +41,7 @@ public final class RelevoClient {
     private final ScheduledExecutorService watcher = Executors.newSingleThreadScheduledExecutor(task -> daemon(task, "Relevo folder watcher"));
     private final Set<Path> pending = new LinkedHashSet<>();
     private final Map<String, List<Reason>> blockers = new ConcurrentHashMap<>();
+    private final Set<String> checking = ConcurrentHashMap.newKeySet();
     private volatile boolean busy;
     private volatile Component message = Component.empty();
 
@@ -104,19 +107,18 @@ public final class RelevoClient {
         synchronized (pending) { pending.remove(jar); }
     }
 
-    /** Why this mod cannot be changed live, or null while it is being checked. */
+    /** Why this mod cannot be changed live, or null until it is checked, in the background. */
     public List<Reason> blockers(String id) {
         List<Reason> known = blockers.get(id);
-        if (known == null && !busy) {
-            busy = true;
+        if (known == null && !busy && checking.add(id)) {
             changes.execute(() -> {
                 try {
-                    blockers.put(id, manager.blockers(id));
+                    if (!busy) blockers.put(id, manager.blockers(id));
                 } catch (Throwable t) {
                     LOGGER.error("Could not check {}", id, t);
                     blockers.put(id, List.of(Reason.of("failed", t.toString())));
                 } finally {
-                    busy = false;
+                    checking.remove(id);
                 }
             });
         }
@@ -181,12 +183,21 @@ public final class RelevoClient {
         };
     }
 
+    /** One sentence for each kind of reason, naming at most three examples. */
     public static Component text(List<Reason> reasons) {
+        Map<String, List<Reason>> kinds = new LinkedHashMap<>();
+        for (Reason reason : reasons) kinds.computeIfAbsent(reason.key(), k -> new ArrayList<>()).add(reason);
         var text = Component.empty();
-        for (Reason reason : reasons) {
+        kinds.values().forEach(same -> {
             if (!text.getSiblings().isEmpty()) text.append(" ");
-            text.append(text(reason));
-        }
+            if (same.size() == 1 || same.getFirst().args().size() != 1) {
+                for (int i = 0; i < same.size(); i++) text.append(i == 0 ? "" : " ").append(text(same.get(i)));
+                return;
+            }
+            var names = Component.literal(String.join(", ", same.stream().limit(3).map(r -> r.args().getFirst()).toList()));
+            if (same.size() > 3) names.append(" ").append(Component.translatable("relevo.and_more", same.size() - 3));
+            text.append(Component.translatable(same.getFirst().key(), names));
+        });
         return text;
     }
 

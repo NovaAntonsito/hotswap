@@ -89,6 +89,8 @@ public final class Driver {
                 case "soak-novaqol" -> soak("novaqol");
                 case "remote" -> remote();
                 case "shots" -> shots();
+                case "pack" -> pack();
+                case "pack-soak" -> packSoak();
                 default -> throw new IllegalArgumentException(scenario);
             }
         } catch (Throwable t) {
@@ -436,6 +438,25 @@ public final class Driver {
     /** Twenty reloads of one mod, looking for listeners added twice and for versions that stay in memory. */
     private void soak(String id) throws Throwable {
         enterWorld();
+        reloadTwenty(id);
+    }
+
+    /** The same inside the pack, first seeing what a plain /reload does to JEI so nobody else is blamed for it. */
+    private void packSoak() throws Throwable {
+        enterWorld();
+        Thread.sleep(5000);
+        int items = jeiItems();
+        onServer(() -> server().reloadResources(server().getPackRepository().getSelectedIds())).get();
+        Thread.sleep(5000);
+        int plain = jeiItems();
+        results.add("info JEI items: " + items + " on entering, " + plain + " after a plain /reload");
+        reloadTwenty("sample");
+        Thread.sleep(5000);
+        expect("JEI: same items after 20 reloads", plain, this::jeiItems);
+        expect("JEI: recipe of the running version", 1, this::jeiRecipe);
+    }
+
+    private void reloadTwenty(String id) throws Throwable {
         Path[] versions = id.equals("sample") ? new Path[] {JARS.resolve("sample1.jar"), JARS.resolve("sample2.jar")}
                 : new Path[] {JARS.resolve("novaqol1.jar"), JARS.resolve("novaqol2.jar")};
         int before = listeners();
@@ -559,5 +580,159 @@ public final class Driver {
         relevo().load(put("content", "content-2.jar"), false).get();
         Thread.sleep(300);
         shot("12-restart", new ModsScreen(relevo(), null), "Content");
+    }
+
+    // --- a pack of real mods ---
+
+    /** How many listeners each mod has on the game bus, found by the module of whoever registered them. */
+    private static Map<String, Integer> listenersByModule() throws Throwable {
+        Map<String, Integer> counts = new TreeMap<>();
+        for (var entry : Drivers.listeners(NeoForge.EVENT_BUS).entrySet()) {
+            Object key = entry.getKey();
+            Class<?> owner = key instanceof Class<?> c ? c : key instanceof java.lang.reflect.Method m ? m.getDeclaringClass() : key.getClass();
+            counts.merge(String.valueOf(owner.getModule().getName()), entry.getValue().size(), Integer::sum);
+        }
+        return counts;
+    }
+
+    private static List<String> modIds() { return ModList.get().getMods().stream().map(m -> m.getModId()).sorted().toList(); }
+
+    /**
+     * Asks about every mod of the pack, then turns off, turns on and reloads each one that is said to
+     * be free, and requests the change of each one that is not, looking for anything that moved.
+     */
+    private void pack() throws Throwable {
+        shot("pack-1-title", new TitleScreen(), null);
+        enterWorld();
+        inventory("pack-2-inventory");
+        List<String> ids = modIds();
+        Map<String, Integer> before = listenersByModule();
+        List<String> free = new ArrayList<>();
+        long slowest = 0;
+        for (String id : ids) {
+            long start = System.nanoTime();
+            List<Reason> reasons = manager().blockers(id);
+            slowest = Math.max(slowest, (System.nanoTime() - start) / 1_000_000);
+            if (reasons.isEmpty()) free.add(id);
+            results.add("mod  " + id + " | " + (reasons.isEmpty() ? "free" : reasons.stream()
+                    .map(r -> r.key().substring("relevo.reason.".length()) + (r.args().isEmpty() ? "" : r.args())).toList()));
+        }
+        results.add("info " + ids.size() + " mods, " + free.size() + " free, slowest check " + slowest + " ms");
+        free.removeAll(List.of("relevotest"));
+
+        List<String> moved = new ArrayList<>();
+        for (String id : ids) {
+            if (free.contains(id) || id.equals("relevotest")) continue;
+            for (Outcome outcome : List.of(manager().turnOff(id), manager().reload(id))) if (outcome.kind() != Outcome.Kind.REFUSED) moved.add(id + " " + outcome.kind());
+        }
+        expect("blocked mods are refused", List.of(), () -> moved);
+        expect("and nothing moved", before, Driver::listenersByModule);
+        for (String id : free) {
+            expect(id + ": off", "DONE", () -> after(manager().turnOff(id)));
+            expect(id + ": gone", false, () -> ModList.get().isLoaded(id));
+            expect(id + ": on", "DONE", () -> after(manager().turnOn(id)));
+            expect(id + ": same listeners after off and on", before, Driver::listenersByModule);
+            expect(id + ": reload", "DONE", () -> after(manager().reload(id)));
+            expect(id + ": same listeners after reload", before, Driver::listenersByModule);
+        }
+        expect("same mods", ids, Driver::modIds);
+        if (ModList.get().isLoaded("jei")) jei();
+        inventory("pack-3-inventory-after");
+        var screen = new ModsScreen(relevo(), null);
+        shot("pack-4-list", screen, null);
+        until("every mod checked", 120, () -> { for (String id : ids) if (relevo().blockers(id) == null) return false; return true; });
+        onClient(() -> {
+            for (var child : screen.children()) if (child instanceof net.minecraft.client.gui.components.CycleButton<?> b) b.onPress();
+            return null;
+        });
+        Thread.sleep(300);
+        shot("pack-4-list-free", screen, "Sample");
+        for (String name : System.getProperty("relevotest.names", "").split(",")) if (!name.isEmpty()) shot("pack-5-" + name.replaceAll("\\W", ""), new ModsScreen(relevo(), null), name);
+        onClient(() -> { mc.setScreen(null); return null; }); // the list pauses the game
+        int time = onServer(() -> server().getTickCount());
+        Thread.sleep(3000);
+        expect("the world goes on", true, () -> onServer(() -> server().getTickCount()) > time + 30);
+        leaveWorld();
+    }
+
+    private static final String[] INGREDIENTS = {"getIngredientManager", "getAllItemStacks"};
+
+    private static Object jeiRuntime() throws Exception { return Class.forName("mezz.jei.common.Internal").getMethod("getJeiRuntime").invoke(null); }
+
+    private static Object call(Object target, String name) throws Exception {
+        for (var method : target.getClass().getMethods()) {
+            if (method.getName().equals(name) && method.getParameterCount() == 0) { method.setAccessible(true); return method.invoke(target); }
+        }
+        throw new NoSuchMethodException(name);
+    }
+
+    private int jeiItems() throws Exception {
+        return onClient(() -> {
+            Object at = jeiRuntime();
+            for (String name : INGREDIENTS) at = call(at, name);
+            return ((java.util.Collection<?>) at).size();
+        });
+    }
+
+    /** What JEI says the recipe of the sample mod gives: its version, or -1 when JEI has no such recipe. */
+    private int jeiRecipe() throws Exception {
+        return onClient(() -> {
+            Object recipes = call(jeiRuntime(), "getRecipeManager");
+            Object crafting = Class.forName("mezz.jei.api.constants.RecipeTypes").getField("CRAFTING").get(null);
+            for (var method : recipes.getClass().getMethods()) {
+                if (!method.getName().equals("createRecipeLookup")) continue;
+                method.setAccessible(true);
+                Object lookup = method.invoke(recipes, crafting);
+                for (Object holder : ((Stream<?>) call(lookup, "get")).toList()) {
+                    var recipe = (net.minecraft.world.item.crafting.RecipeHolder<?>) holder;
+                    if (recipe.id().toString().equals("sample:item")) return recipe.value().getResultItem(mc.level.registryAccess()).getCount();
+                }
+            }
+            return -1;
+        });
+    }
+
+    /** JEI makes its lists again after every reload; they must follow the mods and lose nothing. */
+    private void jei() throws Throwable {
+        Thread.sleep(3000);
+        results.add("info JEI has " + jeiItems() + " items before a plain /reload");
+        // A plain /reload, without Relevo, is what the numbers are compared with.
+        onServer(() -> server().reloadResources(server().getPackRepository().getSelectedIds())).get();
+        Thread.sleep(6000);
+        int items = jeiItems();
+        results.add("info JEI has " + items + " items after a plain /reload");
+        expect("JEI: recipe of version 1", 1, this::jeiRecipe);
+        put("sample2", "sample.jar");
+        expect("JEI: update the sample", "DONE", () -> after(manager().reload("sample")));
+        Thread.sleep(6000);
+        expect("JEI: recipe of version 2", 2, this::jeiRecipe);
+        expect("JEI: same items", items, this::jeiItems);
+        expect("JEI: turn off the sample", "DONE", () -> after(manager().turnOff("sample")));
+        Thread.sleep(6000);
+        expect("JEI: recipe gone", -1, this::jeiRecipe);
+        expect("JEI: same items without the sample", items, this::jeiItems);
+        expect("JEI: turn it on", "DONE", () -> after(manager().turnOn("sample")));
+        Thread.sleep(6000);
+        expect("JEI: recipe back", 2, this::jeiRecipe);
+
+        var writer = new org.objectweb.asm.ClassWriter(0);
+        writer.visit(65, 1, "plug/Plug", null, "java/lang/Object", null);
+        writer.visitAnnotation("Lmezz/jei/api/JeiPlugin;", true).visitEnd();
+        writer.visitEnd();
+        Path jar = zip("plug.jar", "plug", "", Map.of());
+        try (var files = java.nio.file.FileSystems.newFileSystem(jar)) {
+            Files.createDirectory(files.getPath("plug"));
+            Files.write(files.getPath("plug/Plug.class"), writer.toByteArray());
+        }
+        expect("JEI: a mod with a JEI plugin", "REFUSED plugin", () -> after(manager().load(jar)));
+    }
+
+    private void inventory(String name) throws Exception {
+        onClient(() -> { mc.setScreen(new net.minecraft.client.gui.screens.inventory.InventoryScreen(mc.player)); return null; });
+        Thread.sleep(2500);
+        CompletableFuture<Void> saved = new CompletableFuture<>();
+        onClient(() -> { Screenshot.grab(mc.gameDirectory, name + ".png", mc.getMainRenderTarget(), m -> saved.complete(null)); return null; });
+        saved.get();
+        onClient(() -> { mc.setScreen(null); return null; });
     }
 }

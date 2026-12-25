@@ -75,5 +75,14 @@
   "relevo.reason.thread": "It is working in the background (%s).",
   "relevo.reason.failed": "Error: %s",
   "relevo.reason.not_verified": "The check did not pass: %s.",
-  "relevo.reason.left_behind": "Something was left behind: %s."
+  "relevo.reason.left_behind": "Something was left behind: %s.",
+  "relevo.search": "Search mods...",
+  "relevo.filter": "Show",
+  "relevo.filter.all": "All mods",
+  "relevo.filter.free": "Changeable now",
+  "relevo.live.checking": "checking...",
+  "relevo.live.yes": "can change now",
+  "relevo.live.no": "changes with a restart",
+  "relevo.and_more": "and %s more",
+  "relevo.reason.plugin": "It has a plugin that %s looks for at startup."
 }

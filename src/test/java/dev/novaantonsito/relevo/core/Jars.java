@@ -24,6 +24,7 @@ final class Jars {
         @Override public Set<String> worldDataFolders() { return Set.of("worldgen/biome"); }
         @Override public Set<String> permanentCalls() { return Set.of("game/Items.register"); }
         @Override public Reason forbiddenType(String name) { return name.equals("game.Block") ? Reason.of("content") : null; }
+        @Override public Reason annotation(String name) { return name.equals("viewer.Plugin") ? Reason.of("plugin", "Viewer") : null; }
     };
 
     private Jars() {}
@@ -53,6 +54,14 @@ final class Jars {
         method.visitInsn(Opcodes.RETURN);
         method.visitMaxs(0, 0);
         method.visitEnd();
+        writer.visitEnd();
+        return writer.toByteArray();
+    }
+
+    static byte[] annotated(String annotation) {
+        ClassWriter writer = new ClassWriter(0);
+        writer.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, "mod/Main", null, "java/lang/Object", null);
+        writer.visitAnnotation(annotation, false).visitEnd();
         writer.visitEnd();
         return writer.toByteArray();
     }

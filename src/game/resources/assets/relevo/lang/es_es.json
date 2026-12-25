@@ -75,5 +75,14 @@
   "relevo.reason.thread": "Tiene trabajo en marcha en segundo plano (%s).",
   "relevo.reason.failed": "Error: %s",
   "relevo.reason.not_verified": "La comprobación no ha salido bien: %s.",
-  "relevo.reason.left_behind": "Han quedado restos: %s."
+  "relevo.reason.left_behind": "Han quedado restos: %s.",
+  "relevo.search": "Buscar un mod...",
+  "relevo.filter": "Mostrar",
+  "relevo.filter.all": "Todos los mods",
+  "relevo.filter.free": "Modificables sin reiniciar",
+  "relevo.live.checking": "revisando...",
+  "relevo.live.yes": "se puede cambiar ahora",
+  "relevo.live.no": "cambia con reinicio",
+  "relevo.and_more": "y %s más",
+  "relevo.reason.plugin": "Tiene un complemento que %s busca al iniciar."
 }

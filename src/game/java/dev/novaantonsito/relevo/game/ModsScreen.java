@@ -7,12 +7,15 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Consumer;
 import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.CycleButton;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.ObjectSelectionList;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.CommonComponents;
@@ -35,6 +38,9 @@ public final class ModsScreen extends Screen {
     /** The selected mod or jar, also while the list is made again. */
     private Object selectedKey;
     private ModList list;
+    private EditBox search;
+    /** Show only what can be changed without a restart, which in a big pack is hard to find. */
+    private boolean onlyFree;
     private Button on, off, reload, done;
 
     public ModsScreen(RelevoClient relevo, Screen parent) {
@@ -46,7 +52,13 @@ public final class ModsScreen extends Screen {
     @Override
     protected void init() {
         int detailTop = height - 58 - DETAIL_LINES * font.lineHeight;
-        list = addRenderableWidget(new ModList(minecraft, width, detailTop - 36, 32));
+        list = addRenderableWidget(new ModList(minecraft, width, detailTop - 60, 56));
+        int filterWidth = Math.min(160, width / 2 - 24);
+        addRenderableWidget(CycleButton.booleanBuilder(Component.translatable("relevo.filter.free"), Component.translatable("relevo.filter.all"))
+                .withInitialValue(onlyFree).displayOnlyValue()
+                .create(width / 2 + 2, 32, filterWidth, 20, Component.translatable("relevo.filter"), (button, value) -> onlyFree = value));
+        search = addRenderableWidget(new EditBox(font, width / 2 - filterWidth - 2, 33, filterWidth, 18, search, Component.translatable("relevo.search")));
+        search.setHint(Component.translatable("relevo.search").withStyle(ChatFormatting.DARK_GRAY));
         int buttonWidth = Math.min(100, (width - 32) / 5);
         int x = (width - buttonWidth * 5 - 16) / 2;
         int y = height - 26;
@@ -105,11 +117,20 @@ public final class ModsScreen extends Screen {
 
     private void refreshRows() {
         List<Row> now = new ArrayList<>();
-        for (Path jar : relevo.pending()) now.add(new Row(null, jar));
-        relevo.mods().stream().sorted(Comparator.comparing(ModManager.Entry::name, String.CASE_INSENSITIVE_ORDER)).forEach(mod -> now.add(new Row(mod, null)));
+        String wanted = search.getValue().strip().toLowerCase(Locale.ROOT);
+        for (Path jar : relevo.pending()) now.add(new Row(null, jar)); // always shown: they are waiting for an answer
+        relevo.mods().stream()
+                .filter(mod -> mod.name().toLowerCase(Locale.ROOT).contains(wanted) || mod.id().contains(wanted))
+                .filter(mod -> !onlyFree || mod.state() != ModState.ACTIVE || isFree(mod))
+                .sorted(Comparator.comparing(ModManager.Entry::name, String.CASE_INSENSITIVE_ORDER)).forEach(mod -> now.add(new Row(mod, null)));
         if (now.equals(rows)) return;
         rows = now;
         list.show(now, selectedKey);
+    }
+
+    private boolean isFree(ModManager.Entry mod) {
+        List<Reason> blockers = relevo.blockers(mod.id());
+        return blockers != null && blockers.isEmpty();
     }
 
     private static boolean isRunning(Row row) { return row.mod != null && row.mod.state() != ModState.OFF; }
@@ -192,10 +213,18 @@ public final class ModsScreen extends Screen {
             public void render(GuiGraphics graphics, int index, int top, int left, int width, int height, int mouseX, int mouseY, boolean hovered, float partialTick) {
                 Component state = state();
                 int stateWidth = font.width(state);
-                graphics.drawString(font, state, left + width - stateWidth - 8, top + 6, 0xFFFFFF);
+                graphics.drawString(font, state, left + width - stateWidth - 8, top + (row.mod != null && row.mod.state() == ModState.ACTIVE ? 1 : 6), 0xFFFFFF);
                 int room = width - stateWidth - 20;
                 graphics.drawString(font, font.plainSubstrByWidth(name().getString(), room), left + 4, top + 1, 0xFFFFFF);
-                if (row.mod != null) graphics.drawString(font, font.plainSubstrByWidth(row.mod.version(), room), left + 4, top + 11, 0x808080);
+                if (row.mod == null) return;
+                if (row.mod.state() == ModState.ACTIVE) {
+                    List<Reason> blockers = relevo.blockers(row.mod.id());
+                    Component live = Component.translatable(blockers == null ? "relevo.live.checking" : blockers.isEmpty() ? "relevo.live.yes" : "relevo.live.no");
+                    int liveWidth = font.width(live);
+                    graphics.drawString(font, live, left + width - liveWidth - 8, top + 11, blockers != null && blockers.isEmpty() ? 0x55FF55 : 0x808080);
+                    room = width - liveWidth - 20;
+                }
+                graphics.drawString(font, font.plainSubstrByWidth(row.mod.version(), room), left + 4, top + 11, 0x808080);
             }
         }
     }

@@ -10,6 +10,7 @@ import dev.novaantonsito.relevo.core.Transaction;
 import dev.novaantonsito.relevo.game.GamePause;
 import dev.novaantonsito.relevo.game.ResourceReload;
 import java.io.InputStream;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.ProtectionDomain;
@@ -88,7 +89,7 @@ final class NeoForgePlatform implements Platform<LoadedMod, PreparedMod> {
                     version -> !range.hasRestrictions() || range.containsVersion(new DefaultArtifactVersion(version))));
         }
         return new InstalledMod(info.getModId(), info.getDisplayName(), info.getVersion().toString(),
-                Files.isRegularFile(path) ? path : null, dependencies);
+                path.getFileSystem() == FileSystems.getDefault() && Files.isRegularFile(path) ? path : null, dependencies);
     }
 
     @Override

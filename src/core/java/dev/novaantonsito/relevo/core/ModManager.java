@@ -177,7 +177,7 @@ public final class ModManager<R, P> {
             if (outcome.done()) {
                 keep = prepared != null;
                 InstalledMod before = oldId == null ? null : find(knownCopies, oldId);
-                if (before != null) { copies.delete(before.jar()); knownCopies.remove(before); }
+                if (before != null) { drop(before.jar()); knownCopies.remove(before); }
                 synchronized (this) {
                     if (oldId != null) { sources.remove(oldId); waiting.remove(oldId); }
                     if (incoming != null) {
@@ -191,8 +191,13 @@ public final class ModManager<R, P> {
             return outcome;
         } finally {
             if (prepared != null && !keep) platform.discard(prepared);
-            if (copy != null && !keep) copies.delete(copy);
+            if (copy != null && !keep) drop(copy);
         }
+    }
+
+    private void drop(Path copy) {
+        copies.delete(copy);
+        inspector.forget(copy);
     }
 
     private synchronized Outcome refuse(InstalledMod waitingMod, List<Reason> reasons) {
