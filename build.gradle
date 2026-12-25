@@ -2,7 +2,7 @@ plugins { id 'java'; id 'net.neoforged.moddev' version '2.0.151' }
 
 group = 'dev.novaantonsito'
 version = '0.2.0'
-base.archivesName = 'relevo-neoforge-1.21.1'
+base.archivesName = 'hotswap-neoforge-1.21.1'
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 repositories { mavenCentral() }
@@ -20,7 +20,7 @@ neoForge {
     version = project.neo_version
     addModdingDependenciesTo(sourceSets.game)
     runs { client { client() }; server { server() } }
-    mods { relevo { sourceSet sourceSets.core; sourceSet sourceSets.game; sourceSet sourceSets.main } }
+    mods { hotswap { sourceSet sourceSets.core; sourceSet sourceSets.game; sourceSet sourceSets.main } }
 }
 
 dependencies {
@@ -48,7 +48,7 @@ neoForge.addModdingDependenciesTo(sourceSets.ingame)
 dependencies { ['core', 'game', 'main'].each { ingameImplementation sourceSets[it].output } }
 
 def ingameJars = [tasks.register('ingameDriverJar', Jar) {
-    archiveFileName = 'relevotest.jar'
+    archiveFileName = 'hotswaptest.jar'
     destinationDirectory = layout.buildDirectory.dir('ingame')
     from sourceSets.ingame.output
 }]

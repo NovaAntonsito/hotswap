@@ -40,7 +40,7 @@ Prende, apaga, agrega y actualiza mods sin cerrar el juego. Minecraft 1.21.1, Ne
 
 ## Uso
 
-1. Poné `relevo-neoforge-1.21.1-<versión>.jar` en `mods`.
+1. Poné `hotswap-neoforge-1.21.1-<versión>.jar` en `mods`.
 2. Abrí la lista con F7, o con el botón HotSwap del menú principal o de pausa.
 3. Usá los botones de cada tarjeta. En las pestañas están los jars sin cargar y el registro.
 
@@ -52,7 +52,7 @@ Prende, apaga, agrega y actualiza mods sin cerrar el juego. Minecraft 1.21.1, Ne
 
 - Cada archivo se compara con el hash que publica Modrinth. Si no coincide, se borra.
 - Si el mod no se puede cargar en el momento, queda en `mods` y funciona al reiniciar.
-- La versión reemplazada se guarda un mes en `.relevo/replaced`. Si su jar está bloqueado, el cambio se hace al cerrar el juego.
+- La versión reemplazada se guarda un mes en `.hotswap/replaced`. Si su jar está bloqueado, el cambio se hace al cerrar el juego.
 - Para saber qué tenés instalado, manda a Modrinth los hashes de los jars de `mods`, solo cuando abrís esa pantalla.
 
 ## Límites

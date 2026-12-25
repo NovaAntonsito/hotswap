@@ -1,6 +1,6 @@
 package sample;
 
-import dev.novaantonsito.relevotest.Marks;
+import dev.novaantonsito.hotswaptest.Marks;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.commands.Commands;
 import net.minecraft.resources.ResourceLocation;

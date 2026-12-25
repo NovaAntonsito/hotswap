@@ -3,19 +3,19 @@ loaderVersion = "[4,)"
 license = "MIT"
 
 [[mods]]
-modId = "relevo"
+modId = "hotswap"
 version = "${version}"
 displayName = "HotSwap MOD"
 description = "Prende, apaga, agrega y actualiza mods sin cerrar el juego, en mundos de un jugador."
 
-[[dependencies.relevo]]
+[[dependencies.hotswap]]
 modId = "neoforge"
 type = "required"
 versionRange = "[21.1.200,21.2)"
 ordering = "NONE"
 side = "BOTH"
 
-[[dependencies.relevo]]
+[[dependencies.hotswap]]
 modId = "minecraft"
 type = "required"
 versionRange = "[1.21.1]"

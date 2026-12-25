@@ -2,6 +2,6 @@ modLoader = "javafml"
 loaderVersion = "[4,)"
 license = "MIT"
 [[mods]]
-modId = "relevotest"
+modId = "hotswaptest"
 version = "1"
-displayName = "Relevo tests"
+displayName = "HotSwap tests"
