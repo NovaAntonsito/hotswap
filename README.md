@@ -40,18 +40,6 @@ Además:
 - Un mod que cambie el juego por un camino que Relevo no conoce (por ejemplo, reflexión) puede dejar algo atrás.
 - Falta probarlo en Windows. Forge todavía no está.
 
-## Qué hicimos
-
-1. **Viabilidad.** Probamos dentro del juego qué se puede recargar en caliente, con la JVM normal y con JetBrains Runtime. Elegimos la JVM normal: no hay que instalar nada.
-2. **Primera versión para NeoForge.** Lo que está descrito arriba, con pruebas automáticas.
-3. **NovaQoL.** Entero necesita reinicio, por su entidad y sus mensajes de red: Relevo lo rechazó 20 veces sin cambiar nada. Una versión recortada a 3 de sus 7 módulos se recargó 20 veces sin eventos duplicados ni versiones viejas en memoria.
-4. **Modpack popular.** 79 mods de Modrinth y sus dependencias (JEI, Create, Sodium, Iris, Jade, Waystones, Cobblemon y más).
-   - Ninguno se puede cambiar en caliente: 62 de los 79 usan mixins y el resto tiene otros motivos de la lista.
-   - Relevo los rechazó a todos sin mover nada.
-   - Un mod de prueba sí se prendió, apagó y actualizó con el pack puesto, y JEI siguió sus recetas sin perder ítems.
-   - Ese mod se recargó 20 veces seguidas dentro del pack (unos 32 segundos cada una): sin eventos duplicados, con una sola versión en memoria y los mismos ítems en JEI.
-   - Un recuento aparte de 200 mods de Modrinth, leyendo solo sus jars, da que al menos 186 necesitan reinicio.
-
 ## Código
 
 | Carpeta | Qué tiene |
