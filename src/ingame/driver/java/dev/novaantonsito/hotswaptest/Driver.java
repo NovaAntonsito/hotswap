@@ -568,9 +568,20 @@ final class Driver {
     }
 
     /** Uses the screens as a player would, with the mouse and the keyboard, and takes pictures. */
+    private String menuButton() throws Exception {
+        var all = onClient(() -> widgets(net.minecraft.client.gui.components.AbstractWidget.class).stream().filter(w -> w.visible).toList());
+        var own = all.stream().filter(w -> w instanceof net.minecraft.client.gui.components.SpriteIconButton && w.getMessage().getString().equals("HotSwap MOD")).findFirst().orElseThrow();
+        var mods = all.stream().filter(w -> w.getMessage().getString().equals("Mods")).findFirst().orElseThrow();
+        for (var w : all) if (w != own && w.getRectangle().overlaps(own.getRectangle())) return "over " + w.getMessage().getString();
+        String place = own.getY() == mods.getY() && own.getX() >= mods.getRight() ? "right of Mods" : "at " + own.getRectangle();
+        onClient(() -> { ((net.minecraft.client.gui.components.Button) own).onPress(); return null; });
+        return place + (mc.screen instanceof ModsScreen ? ", opens the list" : ", opens " + mc.screen);
+    }
+
     private void shots() throws Throwable {
         open(new TitleScreen());
         shot("1-title");
+        expect("the button is next to Mods in the title", "right of Mods, opens the list", this::menuButton);
         open(new ModsScreen(hotswap(), null));
         for (var mod : hotswap().mods()) until(mod.id() + " checked", 60, () -> hotswap().blockers(mod.id()) != null);
         shot("2-list");
@@ -593,6 +604,7 @@ final class Driver {
         shot("5-toast");
         open(new PauseScreen(true));
         shot("6-pause");
+        expect("the button is next to Mods in the pause menu", "right of Mods, opens the list", this::menuButton);
         open(new ModsScreen(hotswap(), null));
         click("Sin cargar 1");
         until("the jar is read", 20, () -> buttons("Hacer copia y cargar") == 1);

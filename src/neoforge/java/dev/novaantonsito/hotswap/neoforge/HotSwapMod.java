@@ -3,6 +3,7 @@ package dev.novaantonsito.hotswap.neoforge;
 import dev.novaantonsito.hotswap.game.DownloadsClient;
 import dev.novaantonsito.hotswap.game.HotSwap;
 import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.Mod;
@@ -26,7 +27,7 @@ public final class HotSwapMod {
         String version = ModList.get().getModFileById(HotSwap.ID).versionString();
         if (!HotSwap.start(new NeoForgePlatform(), new NeoForgeRules(), FMLPaths.MODSDIR.get(), version, new HotSwap.Loader("neoforge", DownloadsClient.CURSEFORGE_NEOFORGE))) return;
         NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> HotSwap.onTick());
-        NeoForge.EVENT_BUS.addListener((ScreenEvent.Init.Post event) -> HotSwap.onScreen(event.getScreen(), event::addListener));
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, (ScreenEvent.Init.Post event) -> HotSwap.onScreen(event.getScreen(), event::addListener));
         NeoForge.EVENT_BUS.addListener((GameShuttingDownEvent event) -> HotSwap.onClose());
     }
 }

@@ -12,18 +12,24 @@ import dev.novaantonsito.hotswap.core.download.Downloads;
 import dev.novaantonsito.hotswap.core.download.Modrinth;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.Comparator;
+import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.SpriteIconButton;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.font.FontSet;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import org.slf4j.Logger;
@@ -32,6 +38,7 @@ import org.slf4j.Logger;
 public final class HotSwap {
     public static final String ID = "hotswap";
     public static final KeyMapping OPEN = new KeyMapping("key.hotswap.open", InputConstants.KEY_F7, "key.categories.hotswap");
+    private static final int SIZE = 20, GAP = 4;
     private static final Logger LOGGER = LogUtils.getLogger();
     private static HotSwapClient client;
     private static ModManager<?, ?> manager;
@@ -88,7 +95,26 @@ public final class HotSwap {
 
     public static void onScreen(Screen screen, Consumer<Button> add) {
         if (!(screen instanceof TitleScreen) && !(screen instanceof PauseScreen pause && pause.showsPauseMenu())) return;
-        add.accept(Button.builder(Component.translatable("hotswap.title"), b -> open(screen)).bounds(4, 4, 80, 20).build());
+        Component title = Component.translatable("hotswap.title");
+        Button button = SpriteIconButton.builder(title, b -> open(screen), true).width(SIZE).sprite(ResourceLocation.fromNamespaceAndPath(ID, "open"), 16, 16).build();
+        button.setTooltip(Tooltip.create(title));
+        place(screen, button);
+        add.accept(button);
+    }
+
+    /** To the right of the loader's Mods button, after whatever is already in its row. In a corner if a mod took that button away. */
+    private static void place(Screen screen, Button button) {
+        List<AbstractWidget> widgets = screen.children().stream().filter(AbstractWidget.class::isInstance).map(AbstractWidget.class::cast).filter(w -> w.visible).toList();
+        AbstractWidget mods = widgets.stream().filter(w -> w.getMessage().getContents() instanceof TranslatableContents text && text.getKey().equals("fml.menu.mods"))
+                .findFirst().orElse(null);
+        button.setPosition(GAP, GAP);
+        if (mods == null) return;
+        int x = mods.getRight() + GAP;
+        for (AbstractWidget w : widgets.stream().sorted(Comparator.comparingInt(AbstractWidget::getX)).toList()) {
+            boolean sameRow = w.getY() < mods.getY() + SIZE && w.getBottom() > mods.getY();
+            if (sameRow && w.getX() < x + SIZE && w.getRight() > x - GAP) x = w.getRight() + GAP;
+        }
+        if (x + SIZE <= screen.width) button.setPosition(x, mods.getY());
     }
 
     public static void onClose() {

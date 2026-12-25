@@ -8,6 +8,7 @@ import net.minecraftforge.client.event.ScreenEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.GameShuttingDownEvent;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.event.lifecycle.FMLLoadCompleteEvent;
@@ -33,7 +34,7 @@ public final class HotSwapMod {
         String version = ModList.get().getModFileById(HotSwap.ID).versionString();
         if (!HotSwap.start(platform, new ForgeRules(), FMLPaths.MODSDIR.get(), version, new HotSwap.Loader("forge", DownloadsClient.CURSEFORGE_FORGE))) return;
         MinecraftForge.EVENT_BUS.addListener((TickEvent.ClientTickEvent.Post event) -> HotSwap.onTick());
-        MinecraftForge.EVENT_BUS.addListener((ScreenEvent.Init.Post event) -> HotSwap.onScreen(event.getScreen(), event::addListener));
+        MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST, (ScreenEvent.Init.Post event) -> HotSwap.onScreen(event.getScreen(), event::addListener));
         MinecraftForge.EVENT_BUS.addListener((GameShuttingDownEvent event) -> HotSwap.onClose());
     }
 }

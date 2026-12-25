@@ -41,7 +41,7 @@ Prende, apaga, agrega y actualiza mods sin cerrar el juego. Minecraft 1.21.1, Ja
 ## Uso
 
 1. Poné en `mods` el jar de tu loader: `hotswap-neoforge-1.21.1-<versión>.jar` o `hotswap-forge-1.21.1-<versión>.jar`.
-2. Abrí la lista con F7, o con el botón HotSwap del menú principal o de pausa.
+2. Abrí la lista con F7, o con el botón de la lupa con engranajes, al lado de Mods en el menú principal o de pausa.
 3. Usá los botones de cada tarjeta. En las pestañas están los jars sin cargar y el registro.
 
 ## Descargas
@@ -82,7 +82,7 @@ Además:
 |---|---|
 | **¿De dónde surge este mod?** | Estoy aprendiendo a hacer mods de Minecraft y necesitaba una herramienta mejor para depurarlos. |
 | **¿La interfaz fue hecha con IA?** | Sí. |
-| **¿Por qué usaste IA?** | Porque este mod es solo código: no incluye modelos ni texturas. La interfaz también la hice con IA porque quería que se viera bien. |
+| **¿Por qué usaste IA?** | Porque este mod es casi todo código: no incluye modelos, y su única imagen es el ícono del botón, también hecho con IA. La interfaz también la hice con IA porque quería que se viera bien. |
 | **¿Con qué mods fue probado?** | En NeoForge, con un pack de 80 archivos de Modrinth, entre ellos Create, JEI, Sodium, Iris, Lithium, Jade, Waystones, Cobblemon, Farmer's Delight, Biomes O' Plenty, Supplementaries, Sophisticated Backpacks, JourneyMap, Simple Voice Chat y FancyMenu. En Forge, con otro de 37, entre ellos JEI, JourneyMap, Waystones, Biomes O' Plenty, Xaero's Minimap, Simple Voice Chat, GeckoLib y FancyMenu. El juego funciona con todos juntos, pero ninguno se puede cambiar sin reiniciar: HotSwap lo avisa y no los toca. Los cambios en caliente se probaron con mods de prueba en los dos loaders y, en NeoForge, con una versión recortada de Nova QoL. Todo se probó en Linux; falta Windows. |
 | **¿Puede causar problemas con otros mods?** | Es posible. Si te pasa, [abre un issue](https://github.com/NovaAntonsito/hotswap/issues) con el archivo `logs/latest.log` y te diré si el error viene de HotSwap o del otro mod. |
 | **¿Puede romper mi mundo?** | HotSwap no deja apagar ni recargar mods con bloques, ítems o entidades. Además, con un mundo abierto te ofrece una copia antes de cada cambio: guarda el mundo, lo comprime en un `.zip` en la carpeta `backups` y comprueba que se pueda abrir. Si la copia falla, no cambia nada. Para volver atrás, cierra el mundo, saca su carpeta de `saves` y descomprime ahí la copia. Ningún método es infalible, así que conviene aceptarla siempre. |
@@ -93,7 +93,7 @@ Además:
 |---|---|
 | **Where does this mod come from?** | I'm learning to make Minecraft mods and needed a better tool to debug them. |
 | **Was the interface made with AI?** | Yes. |
-| **Why did you use AI?** | Because this mod is only code: it has no models or textures. I also made the interface with AI because I wanted it to look good. |
+| **Why did you use AI?** | Because this mod is almost all code: it has no models, and its only image is the button icon, also made with AI. I also made the interface with AI because I wanted it to look good. |
 | **Which mods was it tested with?** | On NeoForge, a pack of 80 files from Modrinth, including Create, JEI, Sodium, Iris, Lithium, Jade, Waystones, Cobblemon, Farmer's Delight, Biomes O' Plenty, Supplementaries, Sophisticated Backpacks, JourneyMap, Simple Voice Chat and FancyMenu. On Forge, another one of 37, including JEI, JourneyMap, Waystones, Biomes O' Plenty, Xaero's Minimap, Simple Voice Chat, GeckoLib and FancyMenu. The game runs with all of them together, but none can be changed without a restart: HotSwap says so and leaves them alone. Live changes were tested with sample mods on both loaders and, on NeoForge, with a cut-down version of Nova QoL. Everything was tested on Linux; Windows is still pending. |
 | **Can it cause problems with other mods?** | It's possible. If it happens, [open an issue](https://github.com/NovaAntonsito/hotswap/issues) with your `logs/latest.log` file and I'll tell you whether the error comes from HotSwap or from the other mod. |
 | **Can it break my world?** | HotSwap won't turn off or reload mods with blocks, items or entities. With a world open, it also offers a copy before each change: it saves the world, compresses it into a `.zip` in the `backups` folder and checks that it can be opened. If the copy fails, nothing is changed. To go back, close the world, move its folder out of `saves` and unzip the copy there. No method is foolproof, so it's best to always accept it. |
