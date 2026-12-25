@@ -1,21 +1,17 @@
 package dev.novaantonsito.hotswap.neoforge;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.novaantonsito.hotswap.core.Internals;
 import dev.novaantonsito.hotswap.core.Transaction;
-import java.io.IOException;
-import java.nio.file.Files;
+import dev.novaantonsito.hotswap.game.Keys;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.Options;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.packs.repository.Pack;
@@ -38,11 +34,6 @@ import net.neoforged.neoforgespi.locating.IModFile;
 
 /** The places, other than the event bus, where a mod leaves something of its own. All on the render thread. */
 final class Registrations {
-    /** Keys chosen by the player, kept while their mod is off. */
-    private static final Map<String, String> CHOSEN_KEYS = new HashMap<>();
-
-    private static final Path OPTIONS = FMLPaths.GAMEDIR.get().resolve("options.txt");
-
     private Registrations() {}
 
     static Module moduleOf(ModContainer container) {
@@ -115,103 +106,20 @@ final class Registrations {
 
     // --- keys ---
 
-    private static Map<String, KeyMapping> allKeys() throws Throwable { return Internals.get(KeyMapping.class, null, "ALL"); }
+    private static final Keys.Modifiers MODIFIERS = new Keys.Modifiers() {
+        @Override
+        public String of(KeyMapping key) { return key.getKeyModifier().name(); }
 
-    /**
-     * Asks the mod again which keys it adds, since nothing says who a key belongs to. The mod may
-     * answer with new objects and keep those, so the answer is what must go back if the change is undone.
-     */
-    private static Map<String, KeyMapping> askForKeys(ModContainer container) throws Throwable {
-        Options options = Minecraft.getInstance().options;
-        KeyMapping[] before = options.keyMappings;
-        Map<String, KeyMapping> all = new HashMap<>(allKeys());
-        try {
-            options.keyMappings = new KeyMapping[0];
-            container.getEventBus().post(new RegisterKeyMappingsEvent(options));
-            Map<String, KeyMapping> keys = new HashMap<>();
-            for (KeyMapping key : options.keyMappings) keys.put(key.getName(), key);
-            return keys;
-        } finally {
-            options.keyMappings = before;
-            setAllKeys(all);
-        }
-    }
-
-    private static void setAllKeys(Map<String, KeyMapping> keys) throws Throwable {
-        allKeys().clear();
-        allKeys().putAll(keys);
-        KeyMapping.resetMapping();
-    }
+        @Override
+        public void set(KeyMapping key, String modifier, InputConstants.Key code) { key.setKeyModifierAndCode(KeyModifier.valueFromString(modifier), code); }
+    };
 
     static void removeKeys(ModContainer container, Transaction tx) throws Throwable {
-        Map<String, KeyMapping> own = askForKeys(container);
-        if (own.isEmpty()) return;
-        Options options = Minecraft.getInstance().options;
-        KeyMapping[] before = options.keyMappings.clone();
-        for (int i = 0; i < before.length; i++) {
-            KeyMapping current = own.get(before[i].getName());
-            if (current == null) continue;
-            CHOSEN_KEYS.put(current.getName(), before[i].saveString() + ":" + before[i].getKeyModifier());
-            if (current != before[i]) current.setKeyModifierAndCode(before[i].getKeyModifier(), before[i].getKey());
-            before[i] = current;
-        }
-        Map<String, KeyMapping> all = new HashMap<>(allKeys());
-        all.putAll(own);
-        tx.step(() -> {
-            options.keyMappings = Arrays.stream(before).filter(key -> !own.containsKey(key.getName())).toArray(KeyMapping[]::new);
-            allKeys().keySet().removeAll(own.keySet());
-            KeyMapping.resetMapping();
-        }, () -> {
-            options.keyMappings = before;
-            setAllKeys(all);
-            CHOSEN_KEYS.keySet().removeAll(own.keySet());
-        });
+        Keys.remove(options -> container.getEventBus().post(new RegisterKeyMappingsEvent(options)), MODIFIERS, tx);
     }
 
     static void addKeys(ModContainer container, Transaction tx) throws Throwable {
-        Options options = Minecraft.getInstance().options;
-        KeyMapping[] before = options.keyMappings;
-        Map<String, KeyMapping> all = new HashMap<>(allKeys());
-        Map<String, String> chosen = Map.copyOf(CHOSEN_KEYS);
-        tx.step(() -> {
-            container.getEventBus().post(new RegisterKeyMappingsEvent(options));
-            if (options.keyMappings.length == before.length) return;
-            Map<String, String> saved = savedKeys();
-            for (int i = before.length; i < options.keyMappings.length; i++) {
-                KeyMapping key = options.keyMappings[i];
-                String fromThisSession = CHOSEN_KEYS.remove(key.getName());
-                String choice = fromThisSession != null ? fromThisSession : saved.get(key.getName());
-                if (choice == null) continue;
-                String[] parts = choice.split(":");
-                key.setKeyModifierAndCode(parts.length > 1 ? KeyModifier.valueFromString(parts[1]) : KeyModifier.NONE, InputConstants.getKey(parts[0]));
-            }
-            KeyMapping.resetMapping();
-        }, () -> {
-            options.keyMappings = before;
-            setAllKeys(all);
-            CHOSEN_KEYS.clear();
-            CHOSEN_KEYS.putAll(chosen);
-        });
-    }
-
-    /** The game saves only the keys of running mods, so the ones of mods left off are added when it closes. */
-    static void saveKeysOfModsLeftOff() throws IOException {
-        Map<String, String> saved = savedKeys();
-        StringBuilder lines = new StringBuilder();
-        CHOSEN_KEYS.forEach((name, key) -> {
-            if (!saved.containsKey(name)) lines.append("key_").append(name).append(':').append(key).append(System.lineSeparator());
-        });
-        if (!lines.isEmpty()) Files.writeString(OPTIONS, lines, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-    }
-
-    private static Map<String, String> savedKeys() throws IOException {
-        Map<String, String> keys = new HashMap<>();
-        if (!Files.exists(OPTIONS)) return keys;
-        for (String line : Files.readAllLines(OPTIONS)) {
-            int split = line.indexOf(':');
-            if (line.startsWith("key_") && split > 0) keys.put(line.substring(4, split), line.substring(split + 1));
-        }
-        return keys;
+        Keys.add(options -> container.getEventBus().post(new RegisterKeyMappingsEvent(options)), MODIFIERS, tx);
     }
 
     // --- layers of the HUD ---

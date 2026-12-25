@@ -1,2 +1,3 @@
-pluginManagement { repositories { gradlePluginPortal(); maven { url = 'https://maven.neoforged.net/releases' } } }
+pluginManagement { repositories { gradlePluginPortal(); maven { url = 'https://maven.neoforged.net/releases' }; maven { url = 'https://maven.minecraftforge.net/' } } }
 rootProject.name = 'hotswap'
+include 'forge'

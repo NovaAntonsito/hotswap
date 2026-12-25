@@ -24,7 +24,7 @@ import org.slf4j.Logger;
 /** What the screen for finding mods talks to. The network and the disk stay away from the game threads. */
 public final class DownloadsClient {
     /** CurseForge's number for the loader in the address of a search. */
-    public static final int CURSEFORGE_NEOFORGE = 6;
+    public static final int CURSEFORGE_FORGE = 1, CURSEFORGE_NEOFORGE = 6;
     private static final Logger LOGGER = LogUtils.getLogger();
 
     /** A line of the screen. {@code update} is null for a search result. */

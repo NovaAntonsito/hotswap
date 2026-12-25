@@ -1,5 +1,6 @@
 package dev.novaantonsito.hotswap.game;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -21,7 +22,11 @@ public final class ResourceReload {
 
     private ResourceReload() {}
 
-    public static void run() throws Throwable {
+    /**
+     * {@code modPacks} is how the names of the packs of mods start when the loader leaves each one to be chosen, or
+     * null when it always turns them on.
+     */
+    public static void run(String modPacks) throws Throwable {
         Minecraft mc = Minecraft.getInstance();
         CompletableFuture<Void> client = new CompletableFuture<>();
         mc.tell(() -> {
@@ -47,10 +52,22 @@ public final class ResourceReload {
         IntegratedServer server = mc.getSingleplayerServer();
         if (server == null) return;
         await(CompletableFuture.supplyAsync(() -> {
-            List<String> selected = List.copyOf(server.getPackRepository().getSelectedIds());
+            List<String> selected = new ArrayList<>(server.getPackRepository().getSelectedIds());
             server.getPackRepository().reload();
+            if (modPacks != null) addNew(modPacks, server, selected);
             return selected;
         }, server).thenCompose(server::reloadResources));
+    }
+
+    /** Next to the packs of the other mods, so the ones the player added still go over it. */
+    private static void addNew(String modPacks, IntegratedServer server, List<String> selected) {
+        List<String> off = server.getWorldData().getDataConfiguration().dataPacks().getDisabled();
+        for (String id : server.getPackRepository().getAvailableIds()) {
+            if (!id.startsWith(modPacks) || selected.contains(id) || off.contains(id)) continue;
+            int at = selected.size();
+            while (at > 0 && !selected.get(at - 1).startsWith(modPacks)) at--;
+            selected.add(at, id);
+        }
     }
 
     private static void await(CompletableFuture<Void> future) throws Throwable {

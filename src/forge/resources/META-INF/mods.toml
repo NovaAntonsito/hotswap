@@ -1,0 +1,24 @@
+modLoader = "javafml"
+loaderVersion = "[52,)"
+license = "MIT"
+clientSideOnly = true
+
+[[mods]]
+modId = "hotswap"
+version = "${version}"
+displayName = "HotSwap MOD"
+description = "Prende, apaga, agrega y actualiza mods sin cerrar el juego, en mundos de un jugador."
+
+[[dependencies.hotswap]]
+modId = "forge"
+mandatory = true
+versionRange = "[52.1.22,53)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.hotswap]]
+modId = "minecraft"
+mandatory = true
+versionRange = "[1.21.1]"
+ordering = "NONE"
+side = "BOTH"

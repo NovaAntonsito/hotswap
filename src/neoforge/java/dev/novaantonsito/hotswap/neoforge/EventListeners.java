@@ -1,5 +1,6 @@
 package dev.novaantonsito.hotswap.neoforge;
 
+import dev.novaantonsito.hotswap.core.Internals;
 import dev.novaantonsito.hotswap.core.Transaction;
 import java.lang.reflect.Method;
 import java.util.ArrayList;

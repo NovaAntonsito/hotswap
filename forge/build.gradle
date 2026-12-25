@@ -1,0 +1,65 @@
+// HotSwap for Forge: the same core and game as the NeoForge one, plus src/forge.
+plugins { id 'java'; id 'net.minecraftforge.gradle' version '6.0.54' }
+
+group = rootProject.group
+version = rootProject.version
+base.archivesName = 'hotswap-forge-1.21.1'
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+
+minecraft { mappings channel: 'official', version: '1.21.1' }
+
+def src = rootProject.file('src')
+sourceSets {
+    main {
+        java.srcDirs = ["$src/core/java", "$src/game/java", "$src/forge/java"]
+        resources.srcDirs = ["$src/game/resources", "$src/forge/resources"]
+    }
+}
+dependencies { minecraft "net.minecraftforge:forge:1.21.1-${project.forge_version}" }
+
+processResources {
+    inputs.property 'version', version
+    filesMatching('META-INF/mods.toml') { expand version: project.version }
+}
+
+// Tests inside the real game, as in the main build but with the mods of src/ingame/mods-forge.
+sourceSets { ingame { java.srcDirs = ["$src/ingame/driver/java", "$src/ingame/driver-forge/java"]; resources.srcDirs = ["$src/ingame/driver-forge/resources"] } }
+configurations.ingameImplementation.extendsFrom configurations.implementation, configurations.minecraft
+dependencies { ingameImplementation sourceSets.main.output }
+
+def ingameJars = [tasks.register('ingameDriverJar', Jar) {
+    archiveFileName = 'hotswaptest.jar'
+    destinationDirectory = layout.buildDirectory.dir('ingame')
+    from sourceSets.ingame.output
+}]
+def sample = { String jar, String mod, int number ->
+    def set = sourceSets.create(jar)
+    def code = tasks.register("${jar}Code", Copy) {
+        from("$src/ingame/mods-forge/$mod") { into mod; filter { it.replace('@VERSION@', "$number") } }
+        into layout.buildDirectory.dir("ingame-code/$jar")
+    }
+    def data = tasks.register("${jar}Data") {
+        def file = layout.buildDirectory.file("ingame-data/$jar/META-INF/mods.toml")
+        outputs.dir(layout.buildDirectory.dir("ingame-data/$jar"))
+        doLast {
+            file.get().asFile.parentFile.mkdirs()
+            file.get().asFile.text = """modLoader = "javafml"\nloaderVersion = "[52,)"\nlicense = "MIT"\n[[mods]]\nmodId = "$mod"\nversion = "$number"\ndisplayName = "${mod.capitalize()}"\n"""
+            // Without this one Forge opens with a warning.
+            new File(file.get().asFile.parentFile.parentFile, 'pack.mcmeta').text = '{"pack":{"description":"","pack_format":34}}'
+        }
+    }
+    set.java.srcDirs = [code]
+    set.resources.srcDirs = [data, "$src/ingame/mods/$jar/resources"]
+    set.resources.exclude 'META-INF/neoforge.mods.toml'
+    configurations["${jar}Implementation"].extendsFrom configurations.implementation, configurations.minecraft
+    dependencies.add("${jar}Implementation", sourceSets.ingame.output)
+    ingameJars << tasks.register("ingame${jar.capitalize()}Jar", Jar) {
+        archiveFileName = "${jar}.jar"
+        destinationDirectory = layout.buildDirectory.dir('ingame')
+        from set.output
+    }
+}
+['sample1', 'sample2', 'sampleBadConstructor', 'sampleBadSetup', 'sampleHiddenEvent'].eachWithIndex { jar, i -> sample(jar, 'sample', i + 1) }
+['content', 'network', 'thread', 'capability'].each { sample(it, it, 1) }
+tasks.register('ingameJars') { dependsOn ingameJars, 'jar' }

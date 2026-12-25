@@ -1,0 +1,8 @@
+modLoader = "javafml"
+loaderVersion = "[52,)"
+license = "MIT"
+clientSideOnly = true
+[[mods]]
+modId = "hotswaptest"
+version = "1"
+displayName = "HotSwap tests"

@@ -6,8 +6,8 @@ import dev.novaantonsito.hotswap.core.ModState;
 import dev.novaantonsito.hotswap.core.Outcome;
 import dev.novaantonsito.hotswap.core.Reason;
 import dev.novaantonsito.hotswap.game.ModsScreen;
+import dev.novaantonsito.hotswap.game.HotSwap;
 import dev.novaantonsito.hotswap.game.HotSwapClient;
-import dev.novaantonsito.hotswap.neoforge.HotSwapMod;
 import java.lang.invoke.MethodHandles;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
@@ -45,19 +45,18 @@ import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
-import net.neoforged.bus.EventBus;
-import net.neoforged.fml.ModList;
-import net.neoforged.fml.common.Mod;
-import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.common.NeoForge;
 import org.slf4j.Logger;
 
 /** Plays one scenario inside the game, writes {@code results.txt} and closes the game. */
-@Mod(value = "hotswaptest", dist = net.neoforged.api.distmarker.Dist.CLIENT)
-public final class Driver {
+final class Driver {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final Path JARS = Path.of(System.getProperty("hotswaptest.jars", "."));
     private static final Path MODS = Path.of("mods").toAbsolutePath();
+
+    static final String SCENARIO = System.getProperty("hotswaptest.scenario");
+
+    /** A jar without code and the reason it must be refused with. */
+    record Jar(String name, String extra, Map<String, String> files, String reason) {}
 
     private interface Check { Object run() throws Throwable; }
 
@@ -66,17 +65,13 @@ public final class Driver {
     private final AtomicInteger ticks = new AtomicInteger();
     private boolean started;
 
-    public Driver() {
-        String scenario = System.getProperty("hotswaptest.scenario");
-        if (scenario == null) return;
-        NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> {
-            ticks.incrementAndGet();
-            if (started || mc.getOverlay() != null || !(mc.screen instanceof TitleScreen)) return;
-            started = true;
-            Thread thread = new Thread(() -> play(scenario), "hotswaptest");
-            thread.setDaemon(true);
-            thread.start();
-        });
+    void onTick() {
+        ticks.incrementAndGet();
+        if (started || mc.getOverlay() != null || !(mc.screen instanceof TitleScreen)) return;
+        started = true;
+        Thread thread = new Thread(() -> play(SCENARIO), "hotswaptest");
+        thread.setDaemon(true);
+        thread.start();
     }
 
     private void play(String scenario) {
@@ -147,9 +142,9 @@ public final class Driver {
 
     private MinecraftServer server() { return mc.getSingleplayerServer(); }
 
-    private static HotSwapClient hotswap() { return HotSwapMod.client(); }
+    private static HotSwapClient hotswap() { return HotSwap.client(); }
 
-    private static ModManager<?, ?> manager() { return HotSwapMod.manager(); }
+    private static ModManager<?, ?> manager() { return HotSwap.manager(); }
 
     private static ModManager.Entry entry(String id) { return manager().list().stream().filter(e -> e.id().equals(id)).findFirst().orElseThrow(); }
 
@@ -174,8 +169,9 @@ public final class Driver {
 
     private static Path zip(String name, String id, String extra, Map<String, String> files) throws Exception {
         Path jar = MODS.resolve(name);
-        Map<String, String> all = new TreeMap<>(files);
-        all.put("META-INF/neoforge.mods.toml", "modLoader=\"javafml\"\nloaderVersion=\"[4,)\"\nlicense=\"x\"\n[[mods]]\nmodId=\"" + id + "\"\nversion=\"1\"\ndisplayName=\"" + id + "\"\n" + extra);
+        Map<String, String> all = new TreeMap<>(files); // sorted, so a manifest goes first as Java wants
+        all.put("pack.mcmeta", "{\"pack\":{\"description\":\"\",\"pack_format\":34}}"); // Forge gives no texts to a mod without it
+        all.put(Loader.METADATA, Loader.HEADER + "[[mods]]\nmodId=\"" + id + "\"\nversion=\"1\"\ndisplayName=\"" + id + "\"\n" + extra);
         try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(jar))) {
             for (var file : all.entrySet()) {
                 zip.putNextEntry(new ZipEntry(file.getKey()));
@@ -199,13 +195,8 @@ public final class Driver {
 
     private static int listeners() throws Throwable {
         int count = 0;
-        for (List<?> list : Drivers.listeners(NeoForge.EVENT_BUS).values()) count += list.size();
+        for (List<?> list : Loader.gameListeners().values()) count += list.size();
         return count;
-    }
-
-    /** Splits a helper that needs the type of the bus fields. */
-    private static final class Drivers {
-        static Map<Object, List<?>> listeners(Object bus) throws Throwable { return read(EventBus.class, bus, "listeners"); }
     }
 
     private static final List<String> KINDS = List.of("lambda", "instance", "static");
@@ -303,7 +294,7 @@ public final class Driver {
         expect("turn off a startup mod", "DONE", () -> after(manager().turnOff("sample")));
         expect("nothing of it is left", "", this::behaviour);
         expect("listed as off", ModState.OFF, () -> entry("sample").state());
-        expect("not in the loader's list", false, () -> ModList.get().isLoaded("sample"));
+        expect("not in the loader's list", false, () -> Loader.isLoaded("sample"));
         expect("turn on", "DONE", () -> after(manager().turnOn("sample")));
         expect("works again, once", title(1, "one"), this::behaviour);
         expect("same number of listeners", before, Driver::listeners);
@@ -322,7 +313,8 @@ public final class Driver {
         Files.writeString(Path.of("config/sample-common.toml"), "number = 7\n");
         expect("and watched", true, () -> { until("config changed", 15, () -> !behaviour().contains("config2")); return true; });
 
-        Path extra = zip("extra.jar", "extra", "", Map.of("assets/extra/lang/en_us.json", "{\"extra.text\":\"hello\"}"));
+        // Asks for 1.21, which the loaders also take in 1.21.1.
+        Path extra = zip("extra.jar", "extra", Loader.dependency("extra", "minecraft", "required", "[1.21,1.21.1)"), Map.of("assets/extra/lang/en_us.json", "{\"extra.text\":\"hello\"}"));
         expect("a jar that was not there is noticed", List.of(extra), () -> { until("pending", 15, () -> !hotswap().pending().isEmpty()); return hotswap().pending(); });
         expect("load it", "DONE", () -> after(hotswap().load(extra, false).get()));
         expect("it is active and its texts work", "ACTIVE hello", () -> entry("extra").state() + " " + I18n.get("extra.text"));
@@ -370,7 +362,7 @@ public final class Driver {
         expect("nothing of it is left", "", this::behaviour);
         expect("turn on", "DONE", () -> after(manager().turnOn("sample")));
         expect("works", world(1, "one"), this::behaviour);
-        expect("the server config is back too", true, () -> Files.exists(Path.of("config/sample-server.toml")));
+        expect("the server config is back too", true, () -> Files.exists(Loader.SERVER_CONFIGS.resolve("sample-server.toml")));
         expect("only the running version keeps a copy", List.of("sample.jar"), Driver::copiesOnDisk);
 
         int time = onServer(() -> server().getTickCount());
@@ -386,29 +378,27 @@ public final class Driver {
     private void refusals() throws Throwable {
         enterWorld();
         int before = listeners();
-        List<String> mods = ModList.get().getMods().stream().map(m -> m.getModId()).sorted().toList();
+        List<String> mods = Loader.modIds();
         expect("mods with content cannot be turned off", "REFUSED content", () -> after(manager().turnOff("content")));
         expect("nor reloaded", "REFUSED content", () -> after(manager().reload("content")));
         expect("network messages", "REFUSED network", () -> after(manager().turnOff("network")));
+        if (Loader.isLoaded("capability")) expect("things added to every player", "REFUSED content", () -> after(manager().turnOff("capability")));
         expect("work in the background", "REFUSED thread", () -> after(manager().turnOff("thread")));
         expect("a mod that others use", "REFUSED used_by", () -> after(manager().turnOff("base")));
-        for (String id : List.of("minecraft", "neoforge", "hotswap")) expect(id + " is protected", true, () -> after(manager().turnOff(id)).startsWith("REFUSED") && manager().blockers(id).contains(Reason.of("protected")));
+        for (String id : List.of("minecraft", Loader.ID, "hotswap")) expect(id + " is protected", true, () -> after(manager().turnOff(id)).startsWith("REFUSED") && manager().blockers(id).contains(Reason.of("protected")));
 
         Map<String, String> none = Map.of();
-        String needs = "[[dependencies.%s]]\nmodId=\"%s\"\ntype=\"%s\"\nversionRange=\"%s\"\nordering=\"NONE\"\nside=\"BOTH\"\n";
-        record Jar(String name, String extra, Map<String, String> files, String reason) {}
-        for (Jar jar : List.of(
-                new Jar("mixed", "[[mixins]]\nconfig=\"mixed.mixins.json\"\n", none, "mixins"),
+        List<Jar> jars = new ArrayList<>(Loader.jars());
+        jars.addAll(List.of(
                 new Jar("widened", "", Map.of("META-INF/accesstransformer.cfg", "public net.minecraft.client.Minecraft fps\n"), "access_transformer"),
                 new Jar("nested", "", Map.of("META-INF/jarjar/metadata.json", "{\"jars\":[]}"), "nested_jars"),
                 new Jar("biomes", "", Map.of("data/biomes/worldgen/biome/x.json", "{}"), "world_data"),
                 new Jar("dimensions", "", Map.of("data/biomes/dimension/x.json", "{}"), "world_data"),
-                new Jar("modifiers", "", Map.of("data/biomes/neoforge/biome_modifier/x.json", "{}"), "world_data"),
-                new Jar("enums", "enumExtensions=\"x.json\"\n", none, "enum_extension"),
+                new Jar("modifiers", "", Map.of("data/biomes/" + Loader.ID + "/biome_modifier/x.json", "{}"), "world_data"),
                 new Jar("two", "[[mods]]\nmodId=\"three\"\nversion=\"1\"\n", none, "several_mods"),
-                new Jar("lonely", needs.formatted("lonely", "missing", "required", "[1,)"), none, "missing_dependency"),
-                new Jar("picky", needs.formatted("picky", "base", "required", "[5,)"), none, "dependency_version"),
-                new Jar("rival", needs.formatted("rival", "base", "incompatible", "[1,)"), none, "incompatible"))) {
+                new Jar("lonely", Loader.dependency("lonely", "missing", "required", "[1,)"), none, "missing_dependency"),
+                new Jar("picky", Loader.dependency("picky", "base", "required", "[5,)"), none, "dependency_version")));
+        for (Jar jar : jars) {
             expect("new jar: " + jar.name, "REFUSED " + jar.reason, () -> after(manager().load(zip(jar.name + ".jar", jar.name, jar.extra, jar.files))));
         }
         expect("it waits for a restart in the list", ModState.NEEDS_RESTART, () -> entry("mixed").state());
@@ -419,7 +409,16 @@ public final class Driver {
         });
         expect("a half downloaded jar", "REFUSED failed", () -> after(manager().load(Files.write(MODS.resolve("half.jar"), Arrays.copyOf(Files.readAllBytes(JARS.resolve("sample1.jar")), 900)))));
 
-        String novaqol = ModList.get().getModFileById("novaqol").versionString();
+        if (Loader.isLoaded("novaqol")) wholeNovaQoL();
+        expect("same mods", mods, Loader::modIds);
+        expect("same number of listeners", before, Driver::listeners);
+        expect("no copy left on disk", List.of(), Driver::copiesOnDisk);
+        expect("no copy is still open", 0L, Driver::openCopies);
+    }
+
+    /** Only made for NeoForge. */
+    private void wholeNovaQoL() {
+        String novaqol = Loader.versionOf("novaqol");
         expect("whole NovaQoL is refused 20 times", "REFUSED content,network,startup_event", () -> {
             String result = null;
             for (int i = 0; i < 20; i++) {
@@ -429,11 +428,7 @@ public final class Driver {
             }
             return result;
         });
-        expect("NovaQoL is untouched", novaqol, () -> ModList.get().getModFileById("novaqol").versionString());
-        expect("same mods", mods, () -> ModList.get().getMods().stream().map(m -> m.getModId()).sorted().toList());
-        expect("same number of listeners", before, Driver::listeners);
-        expect("no copy left on disk", List.of(), Driver::copiesOnDisk);
-        expect("no copy is still open", 0L, Driver::openCopies);
+        expect("NovaQoL is untouched", novaqol, () -> Loader.versionOf("novaqol"));
     }
 
     /** Twenty reloads of one mod, looking for listeners added twice and for versions that stay in memory. */
@@ -475,7 +470,7 @@ public final class Driver {
                 String seen = behaviour();
                 if (!seen.equals(i % 2 == 0 ? world(2, "two") : world(1, "one"))) wrong.add(i + ": " + seen);
             }
-            loaders.add(new WeakReference<>(loaderOf(id)));
+            loaders.add(new WeakReference<>(Loader.classLoaderOf(id)));
         }
         results.add("info " + id + ": 20 reloads in " + (System.currentTimeMillis() - start) / 1000 + " s");
         expect(id + ": 20 reloads", List.of(), () -> wrong);
@@ -493,11 +488,6 @@ public final class Driver {
             return alive;
         });
         expect("one copy on disk", List.of(id + ".jar"), Driver::copiesOnDisk);
-    }
-
-    private static ClassLoader loaderOf(String id) throws Throwable {
-        Object container = ModList.get().getModContainerById(id).orElseThrow();
-        return Driver.<Module>read(container.getClass(), container, "layer").getClassLoader();
     }
 
     /** Connected to a dedicated server, which has HotSwap installed too. */
@@ -588,10 +578,11 @@ public final class Driver {
         shot("3-free");
         expect("the filter leaves the free ones", List.of(1L, 0L), () -> List.of(buttons("Recargar"), buttons("Ver motivo")));
         click("Todos");
-        type("nova");
+        String blocked = Loader.isLoaded("novaqol") ? "novaqol" : "content";
+        type(blocked);
         expect("the search box finds it", List.of(0L, 1L), () -> List.of(buttons("Recargar"), buttons("Ver motivo")));
         click("Ver motivo");
-        shot("4-novaqol");
+        shot("4-blocked");
         expect("no buttons to change it", false, () -> onClient(() -> widgets(net.minecraft.client.gui.components.Button.class).stream()
                 .anyMatch(b -> b.active && b.visible && List.of("Apagar", "Recargar").contains(b.getMessage().getString()))));
         click("Volver a la lista");
@@ -645,15 +636,13 @@ public final class Driver {
     /** How many listeners each mod has on the game bus, found by the module of whoever registered them. */
     private static Map<String, Integer> listenersByModule() throws Throwable {
         Map<String, Integer> counts = new TreeMap<>();
-        for (var entry : Drivers.listeners(NeoForge.EVENT_BUS).entrySet()) {
+        for (var entry : Loader.gameListeners().entrySet()) {
             Object key = entry.getKey();
             Class<?> owner = key instanceof Class<?> c ? c : key instanceof java.lang.reflect.Method m ? m.getDeclaringClass() : key.getClass();
             counts.merge(String.valueOf(owner.getModule().getName()), entry.getValue().size(), Integer::sum);
         }
         return counts;
     }
-
-    private static List<String> modIds() { return ModList.get().getMods().stream().map(m -> m.getModId()).sorted().toList(); }
 
     /**
      * Asks about every mod of the pack, then turns off, turns on and reloads each one that is said to
@@ -664,7 +653,7 @@ public final class Driver {
         shot("pack-1-title");
         enterWorld();
         inventory("pack-2-inventory");
-        List<String> ids = modIds();
+        List<String> ids = Loader.modIds();
         Map<String, Integer> before = listenersByModule();
         List<String> free = new ArrayList<>();
         long slowest = 0;
@@ -688,14 +677,14 @@ public final class Driver {
         expect("and nothing moved", before, Driver::listenersByModule);
         for (String id : free) {
             expect(id + ": off", "DONE", () -> after(manager().turnOff(id)));
-            expect(id + ": gone", false, () -> ModList.get().isLoaded(id));
+            expect(id + ": gone", false, () -> Loader.isLoaded(id));
             expect(id + ": on", "DONE", () -> after(manager().turnOn(id)));
             expect(id + ": same listeners after off and on", before, Driver::listenersByModule);
             expect(id + ": reload", "DONE", () -> after(manager().reload(id)));
             expect(id + ": same listeners after reload", before, Driver::listenersByModule);
         }
-        expect("same mods", ids, Driver::modIds);
-        if (ModList.get().isLoaded("jei")) jei();
+        expect("same mods", ids, Loader::modIds);
+        if (Loader.isLoaded("jei")) jei();
         inventory("pack-3-inventory-after");
         open(new ModsScreen(hotswap(), null));
         until("every mod checked", 120, () -> { for (String id : ids) if (hotswap().blockers(id) == null) return false; return true; });
@@ -850,7 +839,4 @@ public final class Driver {
         click("Registro");
         shot("d8-log");
     }
-
-    // For the screen of the downloads, which is still made of the game's own list and buttons.
-
 }

@@ -45,7 +45,7 @@
   "hotswap.reason.jar_gone": "The file %s is gone.",
   "hotswap.reason.unreadable": "%s could not be read.",
   "hotswap.reason.other_mod": "The jar now holds another mod: %s.",
-  "hotswap.reason.not_a_mod": "It is not a NeoForge mod.",
+  "hotswap.reason.not_a_mod": "It is not a mod for your loader.",
   "hotswap.reason.missing_dependency": "It needs %s.",
   "hotswap.reason.waits_for": "It needs %s, which also waits for the restart.",
   "hotswap.reason.dependency_version": "You have %s %s and it needs version %s.",

@@ -1,14 +1,14 @@
 plugins { id 'java'; id 'net.neoforged.moddev' version '2.0.151' }
 
 group = 'dev.novaantonsito'
-version = '0.2.0'
+version = '0.3.0'
 base.archivesName = 'hotswap-neoforge-1.21.1'
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 repositories { mavenCentral() }
 
 // core: plain Java, no game and no loader. game: Minecraft only. main: NeoForge.
-// Forge will be a fourth set next to main, on top of the same core and game.
+// Forge is a build of its own in the forge folder, over the same core and game: src/forge.
 sourceSets {
     core
     game
@@ -43,7 +43,7 @@ jar { from sourceSets.core.output, sourceSets.game.output }
 test { useJUnitPlatform() }
 
 // Tests inside the real game: a driver mod and small sample mods, each in its own jar. See src/ingame/run.sh.
-sourceSets { ingame { java.srcDirs = ['src/ingame/driver/java']; resources.srcDirs = ['src/ingame/driver/resources'] } }
+sourceSets { ingame { java.srcDirs = ['src/ingame/driver/java', 'src/ingame/driver-neoforge/java']; resources.srcDirs = ['src/ingame/driver-neoforge/resources'] } }
 neoForge.addModdingDependenciesTo(sourceSets.ingame)
 dependencies { ['core', 'game', 'main'].each { ingameImplementation sourceSets[it].output } }
 

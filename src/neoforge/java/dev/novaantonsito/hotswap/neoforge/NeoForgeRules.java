@@ -2,10 +2,12 @@ package dev.novaantonsito.hotswap.neoforge;
 
 import dev.novaantonsito.hotswap.core.JarRules;
 import dev.novaantonsito.hotswap.core.Reason;
+import dev.novaantonsito.hotswap.game.PermanentCalls;
 import java.lang.reflect.Modifier;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import net.minecraft.core.registries.Registries;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.event.IModBusEvent;
@@ -62,35 +64,11 @@ final class NeoForgeRules implements JarRules {
     public Set<String> worldDataFolders() { return worldDataFolders; }
 
     @Override
-    public Set<String> permanentCalls() {
-        return Set.of(
-                "net/minecraft/core/Registry.register",
-                "net/minecraft/core/Registry.registerForHolder",
-                "net/minecraft/client/renderer/item/ItemProperties.register",
-                "net/minecraft/client/renderer/item/ItemProperties.registerGeneric",
-                "net/minecraft/client/renderer/entity/EntityRenderers.register",
-                "net/minecraft/client/renderer/blockentity/BlockEntityRenderers.register",
-                "net/minecraft/client/renderer/ItemBlockRenderTypes.setRenderLayer",
-                "net/minecraft/client/gui/screens/MenuScreens.register",
-                "net/minecraft/world/level/block/DispenserBlock.registerBehavior",
-                "net/minecraft/world/level/block/DispenserBlock.registerProjectileBehavior",
-                "net/minecraft/network/syncher/EntityDataSerializers.registerSerializer",
-                "net/minecraft/world/level/GameRules.register",
-                "net/minecraft/stats/Stats.makeCustomStat",
-                "net/neoforged/neoforge/client/event/RegisterGuiLayersEvent.wrapLayer",
-                "net/neoforged/neoforge/client/event/RegisterGuiLayersEvent.replaceLayer",
-                // Work that would go on by itself after the mod is gone.
-                "java/util/Timer.<init>",
-                "java/lang/Runtime.addShutdownHook",
-                "java/util/concurrent/Executors.newCachedThreadPool",
-                "java/util/concurrent/Executors.newFixedThreadPool",
-                "java/util/concurrent/Executors.newScheduledThreadPool",
-                "java/util/concurrent/Executors.newSingleThreadExecutor",
-                "java/util/concurrent/Executors.newSingleThreadScheduledExecutor",
-                "java/util/concurrent/Executors.newThreadPerTaskExecutor",
-                "java/util/concurrent/Executors.newVirtualThreadPerTaskExecutor",
-                "java/util/concurrent/Executors.newWorkStealingPool");
-    }
+    public Set<String> permanentCalls() { return CALLS; }
+
+    private static final Set<String> CALLS = Stream.concat(PermanentCalls.OF_THE_GAME.stream(), Stream.of(
+            "net/neoforged/neoforge/client/event/RegisterGuiLayersEvent.wrapLayer",
+            "net/neoforged/neoforge/client/event/RegisterGuiLayersEvent.replaceLayer")).collect(Collectors.toUnmodifiableSet());
 
     @Override
     public Reason forbiddenType(String className) {
@@ -125,6 +103,6 @@ final class NeoForgeRules implements JarRules {
         if (NETWORK.contains(event.getName())) return Reason.of("network");
         // An abstract one is only the parent of the event the mod really uses.
         if (!IModBusEvent.class.isAssignableFrom(event) || Modifier.isAbstract(event.getModifiers()) || SENT.contains(event.getName())) return null;
-        return Reason.of("startup_event", event.getSimpleName());
+        return Reason.of("startup_event", event.getName().substring(event.getPackageName().length() + 1).replace('$', '.'));
     }
 }

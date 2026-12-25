@@ -3,30 +3,28 @@ package dev.novaantonsito.hotswap.neoforge;
 import com.mojang.logging.LogUtils;
 import dev.novaantonsito.hotswap.core.Dependency;
 import dev.novaantonsito.hotswap.core.InstalledMod;
+import dev.novaantonsito.hotswap.core.Internals;
 import dev.novaantonsito.hotswap.core.NeedsRestartException;
 import dev.novaantonsito.hotswap.core.Platform;
 import dev.novaantonsito.hotswap.core.Reason;
 import dev.novaantonsito.hotswap.core.Transaction;
+import dev.novaantonsito.hotswap.game.GameChecks;
 import dev.novaantonsito.hotswap.game.GamePause;
+import dev.novaantonsito.hotswap.game.HotSwap;
 import dev.novaantonsito.hotswap.game.ResourceReload;
-import java.io.InputStream;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.ProtectionDomain;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
-import java.util.stream.Stream;
 import net.minecraft.client.Minecraft;
-import net.minecraft.core.Registry;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.packs.PackType;
+import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.neoforged.bus.api.Event;
 import net.neoforged.fml.DeferredWorkQueue;
@@ -40,6 +38,7 @@ import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.fml.event.lifecycle.FMLConstructModEvent;
 import net.neoforged.fml.event.lifecycle.FMLLoadCompleteEvent;
 import net.neoforged.fml.javafmlmod.FMLModContainer;
+import net.neoforged.fml.loading.VersionSupportMatrix;
 import net.neoforged.fml.loading.moddiscovery.ModFile;
 import net.neoforged.neoforgespi.language.IModInfo;
 import net.neoforged.neoforgespi.locating.IModFile;
@@ -49,7 +48,7 @@ import org.slf4j.Logger;
 /** Starts and removes mods in a running NeoForge client. */
 final class NeoForgePlatform implements Platform<LoadedMod, PreparedMod> {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final Set<String> PROTECTED = Set.of("minecraft", "neoforge", HotSwapMod.ID);
+    private static final Set<String> PROTECTED = Set.of("minecraft", "neoforge", HotSwap.ID);
 
     private interface EventFactory<T extends Event & IModBusEvent> { T create(ModContainer container, DeferredWorkQueue queue); }
 
@@ -57,15 +56,7 @@ final class NeoForgePlatform implements Platform<LoadedMod, PreparedMod> {
     private final Map<ModContainer, Integer> expectedListeners = new WeakHashMap<>();
 
     @Override
-    public Reason unavailable() {
-        Minecraft mc = Minecraft.getInstance();
-        MinecraftServer server = mc.getSingleplayerServer();
-        if (mc.getConnection() != null && server == null) return Reason.of("multiplayer");
-        if (server != null && server.isPublished()) return Reason.of("lan");
-        if (mc.getOverlay() != null || (server != null && (mc.player == null || !server.isReady()))
-                || (server == null && mc.level != null)) return Reason.of("loading");
-        return null;
-    }
+    public Reason unavailable() { return GameChecks.unavailable(); }
 
     @Override
     public List<InstalledMod> mods() {
@@ -86,7 +77,8 @@ final class NeoForgePlatform implements Platform<LoadedMod, PreparedMod> {
             if (kind == null) continue;
             var range = d.getVersionRange();
             dependencies.add(new Dependency(d.getModId(), kind, range.toString(),
-                    version -> !range.hasRestrictions() || range.containsVersion(new DefaultArtifactVersion(version))));
+                    version -> !range.hasRestrictions() || VersionSupportMatrix.testVersionSupportMatrix(range, d.getModId(), "mod", // takes mods for 1.21 too
+                            (id, wanted) -> wanted.containsVersion(new DefaultArtifactVersion(version)))));
         }
         return new InstalledMod(info.getModId(), info.getDisplayName(), info.getVersion().toString(),
                 path.getFileSystem() == FileSystems.getDefault() && Files.isRegularFile(path) ? path : null, dependencies);
@@ -124,7 +116,7 @@ final class NeoForgePlatform implements Platform<LoadedMod, PreparedMod> {
         if (!(mod.container() instanceof FMLModContainer)) return List.of(Reason.of("language"));
         List<Reason> reasons = blockersOf(mod.file());
         if (mod.file().getDiscoveryAttributes().parent() != null) reasons.add(Reason.of("nested"));
-        if (hasContent(mod)) reasons.add(Reason.of("content"));
+        if (GameChecks.hasContent(mod.id(), mod.module())) reasons.add(Reason.of("content"));
         try {
             for (Class<?> event : EventListeners.listenedOn(mod.container().getEventBus())) {
                 Reason reason = NeoForgeRules.reasonFor(event);
@@ -135,29 +127,9 @@ final class NeoForgePlatform implements Platform<LoadedMod, PreparedMod> {
             LOGGER.error("Could not look at {}", mod.id(), t);
             reasons.add(Reason.of("failed", t.toString()));
         }
-        String thread = ownThread(mod.module());
+        String thread = GameChecks.threadOf(mod.module());
         if (thread != null) reasons.add(Reason.of("thread", thread));
         return reasons;
-    }
-
-    /** Blocks, items, entities or anything else in a registry, under the mod's name or made of its classes. */
-    private static boolean hasContent(LoadedMod mod) {
-        for (Registry<?> registry : BuiltInRegistries.REGISTRY) {
-            if (registry.key().location().getNamespace().equals(mod.id())) return true;
-            for (ResourceLocation id : registry.keySet()) if (id.getNamespace().equals(mod.id())) return true;
-            for (Object value : registry) if (value.getClass().getModule() == mod.module()) return true;
-        }
-        return false;
-    }
-
-    private static String ownThread(Module module) {
-        for (var entry : Thread.getAllStackTraces().entrySet()) {
-            Thread thread = entry.getKey();
-            if (thread.getName().equals("Render thread") || thread.getName().equals("Server thread")) continue;
-            if (thread.getClass().getModule() == module
-                    || Arrays.stream(entry.getValue()).anyMatch(frame -> module.getName().equals(frame.getModuleName()))) return thread.getName();
-        }
-        return null;
     }
 
     @Override
@@ -264,7 +236,7 @@ final class NeoForgePlatform implements Platform<LoadedMod, PreparedMod> {
     }
 
     @Override
-    public void refresh() throws Throwable { ResourceReload.run(); }
+    public void refresh() throws Throwable { ResourceReload.run(null); }
 
     // --- checks after a change ---
 
@@ -301,27 +273,11 @@ final class NeoForgePlatform implements Platform<LoadedMod, PreparedMod> {
         return left.isEmpty() ? List.of() : List.of(Reason.of("left_behind", String.join(", ", left)));
     }
 
-    /** The game must be serving the very bytes of this jar, not the ones of the previous version. */
     private static void checkResources(LoadedMod mod, PackType type, ResourceManager manager, List<String> wrong) throws Exception {
-        Path root = mod.file().getSecureJar().getRootPath().resolve(type.getDirectory());
-        if (!Files.isDirectory(root)) return;
-        List<Path> files;
-        try (Stream<Path> found = Files.walk(root)) { files = found.filter(Files::isRegularFile).toList(); }
         String pack = "mod/" + mod.id();
-        for (Path file : files) {
-            String path = root.relativize(file).toString().replace('\\', '/');
-            int split = path.indexOf('/');
-            ResourceLocation id = split < 0 ? null : ResourceLocation.tryBuild(path.substring(0, split), path.substring(split + 1));
-            if (id == null) continue; // the game ignores files with such names
-            boolean same = false;
-            for (var resource : manager.getResourceStack(id)) {
-                if (!resource.sourcePackId().equals(pack)) continue;
-                try (InputStream in = resource.open()) { same = Arrays.equals(in.readAllBytes(), Files.readAllBytes(file)); }
-            }
-            if (!same) {
-                wrong.add(id.toString());
-                return;
-            }
-        }
+        GameChecks.resources(mod.file().getSecureJar().getRootPath(), type, id -> {
+            for (Resource resource : manager.getResourceStack(id)) if (resource.sourcePackId().equals(pack)) return resource.open();
+            return null;
+        }, wrong);
     }
 }

@@ -22,7 +22,7 @@
 
 ## Resumen
 
-Prende, apaga, agrega y actualiza mods sin cerrar el juego. Minecraft 1.21.1, NeoForge 21.1, Java 21, solo en mundos de un jugador.
+Prende, apaga, agrega y actualiza mods sin cerrar el juego. Minecraft 1.21.1, Java 21, NeoForge 21.1 o Forge 52.1.22 en adelante, solo en mundos de un jugador.
 
 **Sirve sobre todo para mods de lógica y recursos, como los que uno está programando.** Los mods populares casi siempre necesitan reinicio (ver Límites).
 
@@ -40,7 +40,7 @@ Prende, apaga, agrega y actualiza mods sin cerrar el juego. Minecraft 1.21.1, Ne
 
 ## Uso
 
-1. Poné `hotswap-neoforge-1.21.1-<versión>.jar` en `mods`.
+1. Poné en `mods` el jar de tu loader: `hotswap-neoforge-1.21.1-<versión>.jar` o `hotswap-forge-1.21.1-<versión>.jar`.
 2. Abrí la lista con F7, o con el botón HotSwap del menú principal o de pausa.
 3. Usá los botones de cada tarjeta. En las pestañas están los jars sin cargar y el registro.
 
@@ -62,7 +62,7 @@ Necesita reinicio un mod que tenga alguna de estas cosas:
 - mixins, access transformers o coremods;
 - bloques, ítems, entidades u otro contenido registrado;
 - mensajes de red propios o eventos que solo ocurren al iniciar;
-- otros jars adentro, servicios, o un cargador distinto de javafml (por ejemplo, Kotlin);
+- otros jars adentro, servicios, o un cargador distinto del de Java (por ejemplo, Kotlin);
 - datos de generación de mundo;
 - trabajo en segundo plano, o complementos que otro mod busca al iniciar (como los de JEI);
 - otro mod que lo use, aunque sea como dependencia opcional.
@@ -73,7 +73,8 @@ Además:
 - No funciona en servidores ni con el mundo abierto en LAN.
 - La versión con la que arrancó el juego queda en memoria hasta reiniciar. Las cargadas por HotSwap se liberan.
 - Un mod que cambie el juego por un camino que HotSwap no conoce (por ejemplo, reflexión) puede dejar algo atrás.
-- Falta probarlo en Windows. Forge todavía no está.
+- En Forge, un mod sin `pack.mcmeta` no carga sus texturas ni textos, tampoco al reiniciar. HotSwap lo detecta y no lo deja prendido.
+- Falta probarlo en Windows.
 
 ## Preguntas frecuentes
 
@@ -82,7 +83,7 @@ Además:
 | **¿De dónde surge este mod?** | Estoy aprendiendo a hacer mods de Minecraft y necesitaba una herramienta mejor para depurarlos. |
 | **¿La interfaz fue hecha con IA?** | Sí. |
 | **¿Por qué usaste IA?** | Porque este mod es solo código: no incluye modelos ni texturas. La interfaz también la hice con IA porque quería que se viera bien. |
-| **¿Con qué mods fue probado?** | Con un pack de 80 archivos de Modrinth, entre ellos Create, JEI, Sodium, Iris, Lithium, Jade, Waystones, Cobblemon, Farmer's Delight, Biomes O' Plenty, Supplementaries, Sophisticated Backpacks, JourneyMap, Simple Voice Chat y FancyMenu. El juego funciona con todos juntos, pero ninguno se puede cambiar sin reiniciar: HotSwap lo avisa y no los toca. Los cambios en caliente se probaron con mods de prueba y con una versión recortada de Nova QoL. Todo se probó en Linux; falta Windows. |
+| **¿Con qué mods fue probado?** | En NeoForge, con un pack de 80 archivos de Modrinth, entre ellos Create, JEI, Sodium, Iris, Lithium, Jade, Waystones, Cobblemon, Farmer's Delight, Biomes O' Plenty, Supplementaries, Sophisticated Backpacks, JourneyMap, Simple Voice Chat y FancyMenu. En Forge, con otro de 37, entre ellos JEI, JourneyMap, Waystones, Biomes O' Plenty, Xaero's Minimap, Simple Voice Chat, GeckoLib y FancyMenu. El juego funciona con todos juntos, pero ninguno se puede cambiar sin reiniciar: HotSwap lo avisa y no los toca. Los cambios en caliente se probaron con mods de prueba en los dos loaders y, en NeoForge, con una versión recortada de Nova QoL. Todo se probó en Linux; falta Windows. |
 | **¿Puede causar problemas con otros mods?** | Es posible. Si te pasa, [abre un issue](https://github.com/NovaAntonsito/hotswap/issues) con el archivo `logs/latest.log` y te diré si el error viene de HotSwap o del otro mod. |
 | **¿Puede romper mi mundo?** | HotSwap no deja apagar ni recargar mods con bloques, ítems o entidades. Además, con un mundo abierto te ofrece una copia antes de cada cambio: guarda el mundo, lo comprime en un `.zip` en la carpeta `backups` y comprueba que se pueda abrir. Si la copia falla, no cambia nada. Para volver atrás, cierra el mundo, saca su carpeta de `saves` y descomprime ahí la copia. Ningún método es infalible, así que conviene aceptarla siempre. |
 
@@ -93,7 +94,7 @@ Además:
 | **Where does this mod come from?** | I'm learning to make Minecraft mods and needed a better tool to debug them. |
 | **Was the interface made with AI?** | Yes. |
 | **Why did you use AI?** | Because this mod is only code: it has no models or textures. I also made the interface with AI because I wanted it to look good. |
-| **Which mods was it tested with?** | A pack of 80 files from Modrinth, including Create, JEI, Sodium, Iris, Lithium, Jade, Waystones, Cobblemon, Farmer's Delight, Biomes O' Plenty, Supplementaries, Sophisticated Backpacks, JourneyMap, Simple Voice Chat and FancyMenu. The game runs with all of them together, but none can be changed without a restart: HotSwap says so and leaves them alone. Live changes were tested with sample mods and a cut-down version of Nova QoL. Everything was tested on Linux; Windows is still pending. |
+| **Which mods was it tested with?** | On NeoForge, a pack of 80 files from Modrinth, including Create, JEI, Sodium, Iris, Lithium, Jade, Waystones, Cobblemon, Farmer's Delight, Biomes O' Plenty, Supplementaries, Sophisticated Backpacks, JourneyMap, Simple Voice Chat and FancyMenu. On Forge, another one of 37, including JEI, JourneyMap, Waystones, Biomes O' Plenty, Xaero's Minimap, Simple Voice Chat, GeckoLib and FancyMenu. The game runs with all of them together, but none can be changed without a restart: HotSwap says so and leaves them alone. Live changes were tested with sample mods on both loaders and, on NeoForge, with a cut-down version of Nova QoL. Everything was tested on Linux; Windows is still pending. |
 | **Can it cause problems with other mods?** | It's possible. If it happens, [open an issue](https://github.com/NovaAntonsito/hotswap/issues) with your `logs/latest.log` file and I'll tell you whether the error comes from HotSwap or from the other mod. |
 | **Can it break my world?** | HotSwap won't turn off or reload mods with blocks, items or entities. With a world open, it also offers a copy before each change: it saves the world, compresses it into a `.zip` in the `backups` folder and checks that it can be opened. If the copy fails, nothing is changed. To go back, close the world, move its folder out of `saves` and unzip the copy there. No method is foolproof, so it's best to always accept it. |
 
@@ -103,7 +104,8 @@ Además:
 |---|---|
 | `src/core` | Decisiones y seguridad. Java puro, sin Minecraft ni loader |
 | `src/game` | Pantallas, copia del mundo y recarga de recursos. Solo Minecraft |
-| `src/neoforge` | Lo propio de NeoForge. Forge irá al lado |
+| `src/neoforge` | Lo propio de NeoForge |
+| `src/forge` | Lo propio de Forge. Se compila desde la carpeta `forge` |
 | `src/test` | Pruebas de `core` |
 | `src/ingame` | Pruebas dentro del juego |
 
@@ -115,8 +117,12 @@ gradle ingameJars
 src/ingame/all.sh <java> <carpeta con novaqol.jar, novaqol1.jar y novaqol2.jar>
 ```
 
+`gradle build` deja el jar de NeoForge en `build/libs` y el de Forge en `forge/build/libs`.
+
 Las pruebas del juego necesitan Linux con `xvfb-run` y usan carpetas `run-*` propias, nunca un `.minecraft`.
 `novaqol.jar` es NovaQoL entero. `novaqol1.jar` y `novaqol2.jar` son dos versiones con solo regla, reposición y puente.
+
+Para Forge: `LOADER=forge PROD=<carpeta> src/ingame/all.sh <java> ""`. `PROD` es un Forge instalado aparte, con sus argumentos en `jvm.txt`, `main.txt` y `game.txt`, y un servidor en `server`.
 
 `src/ingame/run.sh download <java>` prueba las descargas con el Modrinth real. `OLD=<carpeta>` trae una versión vieja de un mod, para actualizarla.
 
@@ -126,7 +132,7 @@ Para probar un pack: `PACK=<carpeta con los jars> HEAP=6G src/ingame/run.sh pack
 
 A [DearIrene](https://modrinth.com/mod/irenehotwire), creadora de **Hotwire** para Fabric, por la idea de cambiar mods con el juego abierto.
 
-HotSwap es un proyecto aparte, escrito desde cero para NeoForge. No usa código, textos ni imágenes de Hotwire, y DearIrene no participa en él.
+HotSwap es un proyecto aparte, escrito desde cero para NeoForge y Forge. No usa código, textos ni imágenes de Hotwire, y DearIrene no participa en él.
 
 ## Licencia
 
